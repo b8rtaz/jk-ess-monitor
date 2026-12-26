@@ -1,0 +1,12 @@
+{
+  "background_color": "#ffffff",
+  "dir": "ltr",
+  "display": "standalone",
+  "name": "JK ESS Monitor",
+  "orientation": "any",
+  "scope": "/",
+  "short_name": "JK ESS",
+  "start_url": "/",
+  "theme_color": "#0b111e",
+  "description": "Monitor JK BMS"
+}
