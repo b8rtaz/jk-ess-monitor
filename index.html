@@ -37,8 +37,9 @@
             margin-bottom: 15px;
         }
 
-        h1 { font-size: 1.25rem; margin: 0; display: flex; align-items: center; gap: 8px; }
+        h1 { font-size: 1.2rem; margin: 0; display: flex; align-items: center; gap: 6px; }
         h1 span { color: var(--accent); }
+        .ver-tag { font-size: 0.7rem; background: #1e2c42; color: var(--accent); padding: 2px 6px; border-radius: 6px; }
 
         .btn-donate {
             background: linear-gradient(135deg, #ff9900, #ff5500);
@@ -84,10 +85,12 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 12px;
+            margin-bottom: 8px;
         }
 
         .bank-title { font-weight: bold; font-size: 1.05rem; }
+        .bank-rx { font-size: 0.7rem; color: var(--text-muted); margin-bottom: 10px; }
+
         .status-badge {
             font-size: 0.75rem;
             padding: 3px 8px;
@@ -127,7 +130,6 @@
             margin-bottom: 8px;
             font-size: 0.95rem;
         }
-
         .btn-connect.connected { background-color: #3a1d24; border-color: #6b2b39; }
 
         details {
@@ -164,7 +166,7 @@
             font-family: monospace;
             font-size: 0.72rem;
             color: #9be7dc;
-            max-height: 150px;
+            max-height: 180px;
             overflow-y: auto;
             white-space: pre-wrap;
             margin-top: 6px;
@@ -194,7 +196,7 @@
 <body>
 
     <header>
-        <h1><span>JK</span> ESS 4-Bank</h1>
+        <h1><span>JK</span> ESS 4-Bank <span class="ver-tag">v2</span></h1>
         <button class="btn-donate" onclick="openDonate()">☕ Wesprzyj</button>
     </header>
 
@@ -217,7 +219,7 @@
 
     <details class="debug-box" open>
         <summary>Logi diagnostyczne (kliknij aby zwinąć)</summary>
-        <div id="log-output">Gotowy. Włącz Bluetooth i Lokalizację (GPS), zamknij inne aplikacje JK BMS.</div>
+        <div id="log-output">Wersja v2 gotowa. Połącz banki po kolei (poczekaj ~2s aż pojawią się dane przed podłączeniem kolejnego).</div>
     </details>
 
     <div class="modal" id="donateModal">
@@ -234,10 +236,7 @@
 
     <script>
         const JK_SERVICE_UUID = '0000ffe0-0000-1000-8000-00805f9b34fb';
-        const JK_CHAR_FFE1    = '0000ffe1-0000-1000-8000-00805f9b34fb';
-        const JK_CHAR_FFE2    = '0000ffe2-0000-1000-8000-00805f9b34fb';
 
-        // Komendy protokołu JK02 BLE (dla serii PB 100/150/200 i JK-B)
         const REQ_DEVICE_INFO = new Uint8Array([
             0xAA, 0x55, 0x90, 0xEB, 0x97, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -250,22 +249,24 @@
         ]);
 
         const banks = {};
+        let globalWriteBusy = false;
 
         function log(msg) {
             const box = document.getElementById('log-output');
             const time = new Date().toLocaleTimeString();
-            box.textContent = `[${time}] ${msg}\n` + box.textContent;
+            box.textContent = `[${time}] ${msg}\n` + box.textContent.slice(0, 4000);
         }
 
         const delay = (ms) => new Promise(res => setTimeout(res, ms));
 
-        // Tworzenie 4 kart banków
         const container = document.getElementById('banks-container');
         for (let i = 1; i <= 4; i++) {
             banks[i] = {
                 device: null, writeChar: null, notifyChar: null,
-                buffer: new Uint8Array(), pollTimer: null, isWriting: false,
-                volt: 0, curr: 0, power: 0, soc: 0, active: false, frames: 0
+                buffer: new Uint8Array(), pollTimer: null,
+                volt: 0, curr: 0, power: 0, soc: 0, active: false,
+                frames: 0, rxBytes: 0, badCrc: 0, lastFrameTime: 0,
+                retryCount: 0, loggedRaw: false
             };
             container.innerHTML += `
                 <div class="bank-card" id="card-${i}">
@@ -273,6 +274,7 @@
                         <span class="bank-title" id="title-${i}">Bank ${i}</span>
                         <span class="status-badge" id="status-${i}">● Rozłączony</span>
                     </div>
+                    <div class="bank-rx" id="b${i}-rx">Oczekiwanie na połączenie...</div>
                     <div class="data-grid">
                         <div class="data-box"><div class="val" id="b${i}-volt">-- V</div><div class="lbl">Napięcie</div></div>
                         <div class="data-box"><div class="val" id="b${i}-curr">-- A</div><div class="lbl">Prąd</div></div>
@@ -292,12 +294,22 @@
             `;
         }
 
-        async function sendFrame(id, frame) {
+        async function sendFrame(id, frame, useWithResponse = false) {
             const b = banks[id];
-            if (!b.writeChar || b.isWriting || !b.active) return;
-            b.isWriting = true;
+            if (!b.writeChar || !b.active) return;
+
+            let waitTries = 0;
+            while (globalWriteBusy && waitTries < 30) {
+                await delay(50);
+                waitTries++;
+            }
+            if (!b.active) return;
+
+            globalWriteBusy = true;
             try {
-                if (b.writeChar.properties.writeWithoutResponse && b.writeChar.writeValueWithoutResponse) {
+                if (useWithResponse && b.writeChar.properties.write && b.writeChar.writeValueWithResponse) {
+                    await b.writeChar.writeValueWithResponse(frame);
+                } else if (b.writeChar.properties.writeWithoutResponse && b.writeChar.writeValueWithoutResponse) {
                     await b.writeChar.writeValueWithoutResponse(frame);
                 } else if (b.writeChar.writeValueWithResponse) {
                     await b.writeChar.writeValueWithResponse(frame);
@@ -305,9 +317,9 @@
                     await b.writeChar.writeValue(frame);
                 }
             } catch (e) {
-                log(`Bank ${id} błąd zapisu: ${e.message}`);
+                log(`B${id} błąd zapisu: ${e.message}`);
             } finally {
-                b.isWriting = false;
+                globalWriteBusy = false;
             }
         }
 
@@ -319,75 +331,100 @@
             }
 
             if (!navigator.bluetooth) {
-                log("BŁĄD: Ta przeglądarka nie obsługuje Web Bluetooth! Użyj Google Chrome na Androidzie.");
-                alert("Użyj Google Chrome na Androidzie (Web Bluetooth nie działa w tej przeglądarce).");
+                alert("Użyj Google Chrome na Androidzie (brak Web Bluetooth).");
                 return;
             }
 
             const statusEl = document.getElementById(`status-${id}`);
+            const rxEl = document.getElementById(`b${id}-rx`);
             try {
-                log(`Bank ${id}: Otwieram listę urządzeń Bluetooth...`);
-                // acceptAllDevices: pokazuje WSZYSTKIE urządzenia BLE, więc BMS na pewno się pojawi
                 const device = await navigator.bluetooth.requestDevice({
                     acceptAllDevices: true,
                     optionalServices: [JK_SERVICE_UUID]
                 });
 
-                log(`Bank ${id}: Wybrano "${device.name || 'Bez nazwy'}". Łączenie GATT...`);
+                log(`B${id}: Wybrano "${device.name || 'Bez nazwy'}". Łączę...`);
                 statusEl.innerText = "● Łączenie...";
                 statusEl.className = "status-badge connecting";
+                rxEl.innerText = "Łączenie z Bluetooth...";
 
                 const server = await device.gatt.connect();
-                log(`Bank ${id}: Połączono z GATT. Szukam serwisu 0xFFE0...`);
-
                 const service = await server.getPrimaryService(JK_SERVICE_UUID);
                 const chars = await service.getCharacteristics();
 
-                let notifyChar = null;
-                let writeChar = null;
-                for (const c of chars) {
-                    if (c.properties.notify) notifyChar = c;
-                    if (c.properties.writeWithoutResponse || c.properties.write) writeChar = c;
+                const infoChars = chars.map(c =>
+                    `${c.uuid.slice(4,8)}(${c.properties.notify?'N':''}${c.properties.writeWithoutResponse?'W':''}${c.properties.write?'R':''})`
+                ).join(', ');
+                log(`B${id}: Kanały: ${infoChars}`);
+
+                // PRIORYTET DLA FFE1 (naprawia błąd gdy BMS ma też FFE2)
+                const ffe1 = chars.find(c => c.uuid.toLowerCase().includes('ffe1'));
+                const notifyChar = (ffe1 && ffe1.properties.notify)
+                    ? ffe1
+                    : chars.find(c => c.properties.notify);
+                const writeChar = (ffe1 && (ffe1.properties.writeWithoutResponse || ffe1.properties.write))
+                    ? ffe1
+                    : chars.find(c => c.properties.writeWithoutResponse || c.properties.write);
+
+                if (!notifyChar || !writeChar) {
+                    throw new Error("Brak kanału FFE1 (notify/write)!");
                 }
-                if (!notifyChar) notifyChar = await service.getCharacteristic(JK_CHAR_FFE1);
-                if (!writeChar) writeChar = notifyChar;
 
                 b.device = device;
                 b.notifyChar = notifyChar;
                 b.writeChar = writeChar;
                 b.buffer = new Uint8Array();
                 b.frames = 0;
+                b.rxBytes = 0;
+                b.badCrc = 0;
+                b.lastFrameTime = 0;
+                b.retryCount = 0;
+                b.loggedRaw = false;
                 b.active = true;
 
                 device.addEventListener('gattserverdisconnected', () => {
-                    log(`Bank ${id}: Rozłączono z urządzeniem.`);
+                    log(`B${id}: Rozłączono.`);
                     disconnectBank(id);
                 });
 
                 await notifyChar.startNotifications();
                 notifyChar.addEventListener('characteristicvaluechanged', (e) => handleData(id, e.target.value));
-                log(`Bank ${id}: Nasłuch aktywny. Wysyłam zapytanie JK02 (0x97 i 0x96)...`);
 
                 document.getElementById(`title-${id}`).innerText = `Bank ${id}: ${device.name || 'JK BMS'}`;
                 statusEl.innerText = "● Połączony";
                 statusEl.className = "status-badge connected";
+                rxEl.innerText = "Połączony – czekam na dane...";
                 const btn = document.getElementById(`btn-${id}`);
                 btn.innerText = `Rozłącz Bank ${id}`;
                 btn.classList.add('connected');
 
-                // Wybudzenie transmisji w JK PB
-                await delay(300);
-                await sendFrame(id, REQ_DEVICE_INFO);
-                await delay(400);
-                await sendFrame(id, REQ_CELL_INFO);
+                // Wyślij od razu prośbę o dane cel (0x96)
+                await delay(350);
+                await sendFrame(id, REQ_CELL_INFO, false);
 
-                // Jeśli BMS przestanie nadawać, ponawiaj prośbę co 4 sekundy
+                // Inteligentne ponawianie: pyta TYLKO jeśli bank przestał nadawać (>4.5s ciszy)
                 b.pollTimer = setInterval(async () => {
-                    await sendFrame(id, REQ_CELL_INFO);
-                }, 4000);
+                    if (!b.active) return;
+                    const silentMs = Date.now() - b.lastFrameTime;
+                    if (b.lastFrameTime === 0 || silentMs > 4500) {
+                        b.retryCount++;
+                        const useResp = (b.retryCount % 2 === 0);
+                        if (b.retryCount % 2 === 1) {
+                            await sendFrame(id, REQ_CELL_INFO, useResp);
+                        } else {
+                            await sendFrame(id, REQ_DEVICE_INFO, useResp);
+                            await delay(900);
+                            await sendFrame(id, REQ_CELL_INFO, useResp);
+                        }
+                        if (b.frames === 0 && b.retryCount <= 5) {
+                            log(`B${id}: Ponawiam (#${b.retryCount}, tryb=${useResp?'R':'W'}, RX=${b.rxBytes}B, CRCerr=${b.badCrc})`);
+                            rxEl.innerText = `Czekam na dane... (RX: ${b.rxBytes} B)`;
+                        }
+                    }
+                }, 3200 + id * 400);
 
             } catch (err) {
-                log(`Bank ${id} BŁĄD: ${err.message}`);
+                log(`B${id} BŁĄD: ${err.message}`);
                 disconnectBank(id);
             }
         }
@@ -404,6 +441,7 @@
             const statusEl = document.getElementById(`status-${id}`);
             statusEl.innerText = "● Rozłączony";
             statusEl.className = "status-badge";
+            document.getElementById(`b${id}-rx`).innerText = "Rozłączony";
             const btn = document.getElementById(`btn-${id}`);
             btn.innerText = `Połącz Bank ${id}`;
             btn.classList.remove('connected');
@@ -411,32 +449,47 @@
         }
 
         function handleData(id, dataView) {
-            const chunk = new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
             const b = banks[id];
+            if (!b.active) return;
+
+            const chunk = new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength);
+            b.rxBytes += chunk.length;
+
+            if (!b.loggedRaw) {
+                b.loggedRaw = true;
+                const hex = Array.from(chunk.slice(0, 12)).map(x => x.toString(16).padStart(2, '0')).join(' ');
+                log(`B${id}: Pierwsze bajty (${chunk.length}B): ${hex}`);
+            }
 
             const merged = new Uint8Array(b.buffer.length + chunk.length);
             merged.set(b.buffer);
             merged.set(chunk, b.buffer.length);
             b.buffer = merged;
 
-            // Zabezpieczenie przed przepełnieniem bufora
-            if (b.buffer.length > 1500) b.buffer = b.buffer.slice(-600);
+            if (b.buffer.length > 1800) b.buffer = b.buffer.slice(-600);
 
             while (b.buffer.length >= 4) {
                 if (b.buffer[0] === 0x55 && b.buffer[1] === 0xAA && b.buffer[2] === 0xEB && b.buffer[3] === 0x90) {
-                    if (b.buffer.length < 300) return; // czekaj na całą 300-bajtową ramkę
-                    const frame = b.buffer.slice(0, 300);
-                    b.buffer = b.buffer.slice(300);
+                    if (b.buffer.length < 300) return;
 
-                    // Sprawdzenie sumy kontrolnej (bajt 299)
                     let sum = 0;
-                    for (let i = 0; i < 299; i++) sum = (sum + frame[i]) & 0xFF;
-                    if (sum === frame[299]) {
+                    for (let i = 0; i < 299; i++) sum = (sum + b.buffer[i]) & 0xFF;
+
+                    if (sum === b.buffer[299]) {
+                        const frame = b.buffer.slice(0, 300);
+                        b.buffer = b.buffer.slice(300);
+
                         if (frame[4] === 0x02) {
+                            b.lastFrameTime = Date.now();
                             b.frames++;
-                            if (b.frames === 1) log(`Bank ${id}: Odebrano poprawne dane na żywo!`);
+                            if (b.frames === 1) log(`B${id}: Odebrano poprawne dane na żywo!`);
+                            document.getElementById(`b${id}-rx`).innerText = `Na żywo • Ramki: ${b.frames}`;
                             parseJK02CellInfo(id, frame);
                         }
+                    } else {
+                        // Nie wycinaj 300 bajtów przy błędzie - przesuń tylko za nagłówek!
+                        b.badCrc++;
+                        b.buffer = b.buffer.slice(4);
                     }
                 } else {
                     b.buffer = b.buffer.slice(1);
@@ -447,7 +500,6 @@
         function parseJK02CellInfo(id, frame) {
             const dv = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
 
-            // Auto-detekcja wersji: 32S (offset=32, wszystkie JK PB) vs starszy 24S (offset=0)
             let offset = 32;
             const volt32 = dv.getUint32(150, true) * 0.001;
             const soc32  = dv.getUint8(173);
