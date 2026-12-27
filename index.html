@@ -7,6 +7,7 @@
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0b111e">
     <meta name="mobile-web-app-capable" content="yes">
+    <script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js"></script>
     <style>
         :root {
             --bg-color: #0b111e;
@@ -28,7 +29,7 @@
             color: var(--text-main);
             margin: 0;
             padding: 10px 12px 30px 12px;
-            max-width: 600px;
+            max-width: 620px;
             margin-left: auto;
             margin-right: auto;
         }
@@ -42,43 +43,103 @@
             padding-bottom: 10px;
             margin-bottom: 10px;
             border-bottom: 1px solid #1e2c42;
-            gap: 8px;
+            gap: 6px;
         }
 
-        h1 { font-size: 1.15rem; margin: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+        h1 { font-size: 1.1rem; margin: 0; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
         h1 span { color: var(--accent); }
-        .ver-tag { font-size: 0.68rem; background: #1e2c42; color: var(--accent); padding: 2px 6px; border-radius: 6px; }
+        .ver-tag { font-size: 0.65rem; background: #1e2c42; color: var(--accent); padding: 2px 5px; border-radius: 6px; }
 
         .header-actions {
             display: flex;
             align-items: center;
-            gap: 7px;
+            gap: 6px;
         }
 
-        .btn-lang {
+        .btn-pc, .btn-lang {
             background-color: #151f32;
             color: var(--accent);
             border: 1px solid #2b3e5c;
-            padding: 6px 10px;
+            padding: 6px 9px;
             border-radius: 20px;
             font-weight: bold;
             cursor: pointer;
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             white-space: nowrap;
+        }
+
+        .btn-pc.live-tx {
+            background-color: #123326;
+            color: var(--success);
+            border-color: var(--success);
+        }
+
+        .btn-pc.live-rx {
+            background-color: #162b47;
+            color: #58b4ff;
+            border-color: #58b4ff;
         }
 
         .btn-donate {
             background: linear-gradient(135deg, #ff9900, #ff5500);
             color: white;
             border: none;
-            padding: 7px 12px;
+            padding: 7px 11px;
             border-radius: 20px;
             font-weight: bold;
             cursor: pointer;
-            font-size: 0.8rem;
+            font-size: 0.78rem;
             box-shadow: 0 2px 8px rgba(255, 85, 0, 0.4);
             white-space: nowrap;
         }
+
+        @media (max-width: 390px) {
+            h1 { font-size: 1rem; }
+            .btn-pc, .btn-lang, .btn-donate { padding: 5px 8px; font-size: 0.73rem; }
+        }
+
+        /* Baner statusu połączenia PC <-> Telefon */
+        .remote-banner {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 9px 12px;
+            border-radius: 10px;
+            margin-bottom: 10px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            flex-wrap: wrap;
+        }
+        .remote-banner.tx {
+            display: flex;
+            background: #102b22;
+            border: 1px solid #1f6b4e;
+            color: #9ff5c8;
+        }
+        .remote-banner.rx {
+            display: flex;
+            background: #12243d;
+            border: 1px solid #2b5a91;
+            color: #a8d8ff;
+        }
+        .banner-actions {
+            display: flex;
+            gap: 6px;
+        }
+        .btn-mini {
+            background: rgba(255,255,255,0.12);
+            color: #ffffff;
+            border: 1px solid rgba(255,255,255,0.22);
+            border-radius: 7px;
+            padding: 4px 9px;
+            font-size: 0.74rem;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        /* Ukrycie przycisków Bluetooth w trybie podglądu PC */
+        body.viewer-mode .btn-connect { display: none; }
 
         /* Pasek zakładek (osobne strony) */
         .tabs-bar {
@@ -138,7 +199,6 @@
         .tab-dot.connecting { background-color: var(--warn); }
         .tab-dot.connected { background-color: var(--success); box-shadow: 0 0 6px var(--success); }
 
-        /* Widoki stron */
         .page-view { display: none; }
         .page-view.active { display: block; animation: fadeIn 0.18s ease; }
 
@@ -148,13 +208,22 @@
         }
 
         /* Strona Suma (Overview) */
+        .summary-top {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 14px;
+            margin-bottom: 14px;
+        }
+
         .summary-hero {
             background: linear-gradient(135deg, #19263e, #111c30);
             border: 1px solid #283b59;
             border-radius: 14px;
             padding: 16px 14px;
-            margin-bottom: 14px;
             text-align: center;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
         }
 
         .summary-gauge-wrap {
@@ -206,7 +275,7 @@
         .mini-soc { font-size: 1.45rem; font-weight: bold; color: #ffffff; margin: 2px 0; }
         .mini-info { font-size: 0.72rem; color: var(--text-muted); }
 
-        /* Dedykowana strona pojedynczego banku */
+        /* Strona pojedynczego banku */
         .bank-card {
             background-color: var(--card-bg);
             border-radius: 14px;
@@ -236,7 +305,13 @@
         .status-badge.connecting { background-color: #332711; color: var(--warn); }
         .status-badge.connected { background-color: #122b22; color: var(--success); }
 
-        /* Zegar SOC */
+        .bank-main-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 14px;
+            margin-bottom: 12px;
+        }
+
         .gauge-wrap-lg {
             display: flex;
             justify-content: center;
@@ -254,20 +329,8 @@
             height: 142px;
         }
 
-        .gauge-bg {
-            fill: none;
-            stroke: #0c1421;
-            stroke-width: 11;
-            stroke-linecap: round;
-        }
-
-        .gauge-track {
-            fill: none;
-            stroke: #22324d;
-            stroke-width: 9;
-            stroke-linecap: round;
-        }
-
+        .gauge-bg { fill: none; stroke: #0c1421; stroke-width: 11; stroke-linecap: round; }
+        .gauge-track { fill: none; stroke: #22324d; stroke-width: 9; stroke-linecap: round; }
         .gauge-fill {
             fill: none;
             stroke: var(--accent);
@@ -275,29 +338,10 @@
             stroke-linecap: round;
             transition: stroke-dashoffset 0.6s ease, stroke 0.4s ease, opacity 0.3s ease;
         }
+        .gauge-pct { fill: #ffffff; font-size: 24px; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
+        .gauge-sub { fill: var(--text-muted); font-size: 10px; font-weight: 600; text-anchor: middle; }
+        .gauge-minmax { fill: #5d6f85; font-size: 9px; text-anchor: middle; }
 
-        .gauge-pct {
-            fill: #ffffff;
-            font-size: 24px;
-            font-weight: 700;
-            text-anchor: middle;
-            dominant-baseline: middle;
-        }
-
-        .gauge-sub {
-            fill: var(--text-muted);
-            font-size: 10px;
-            font-weight: 600;
-            text-anchor: middle;
-        }
-
-        .gauge-minmax {
-            fill: #5d6f85;
-            font-size: 9px;
-            text-anchor: middle;
-        }
-
-        /* Siatka 6 parametrów (3x2) */
         .data-grid {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
@@ -324,18 +368,18 @@
             border-radius: 10px;
             font-weight: bold;
             cursor: pointer;
-            margin-bottom: 12px;
             font-size: 0.96rem;
         }
         .btn-connect.connected { background-color: #3a1d24; border-color: #6b2b39; }
 
-        /* Karta wykresu ładowania / rozładowania */
+        /* Wykres ładowania / rozładowania */
         .chart-card {
             background-color: #0d1522;
             border: 1px solid #1e2c42;
             border-radius: 12px;
             padding: 12px;
-            margin-bottom: 14px;
+            display: flex;
+            flex-direction: column;
         }
 
         .chart-card.outer {
@@ -351,17 +395,8 @@
             flex-wrap: wrap;
         }
 
-        .chart-title {
-            font-size: 0.84rem;
-            font-weight: bold;
-            color: #ffffff;
-        }
-
-        .chart-controls {
-            display: flex;
-            align-items: center;
-            gap: 5px;
-        }
+        .chart-title { font-size: 0.84rem; font-weight: bold; color: #ffffff; }
+        .chart-controls { display: flex; align-items: center; gap: 5px; }
 
         .chart-unit-btn, .chart-clear-btn {
             background-color: #18253b;
@@ -373,7 +408,6 @@
             font-weight: bold;
             cursor: pointer;
         }
-
         .chart-unit-btn.active {
             background-color: var(--accent);
             color: #08121f;
@@ -389,53 +423,28 @@
             margin-bottom: 8px;
             flex-wrap: wrap;
         }
-
-        .legend-items {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .legend-item {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            color: var(--text-muted);
-        }
-
-        .legend-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            display: inline-block;
-        }
+        .legend-items { display: flex; align-items: center; gap: 10px; }
+        .legend-item { display: flex; align-items: center; gap: 4px; color: var(--text-muted); }
+        .legend-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
         .legend-dot.chg { background-color: var(--success); }
         .legend-dot.dis { background-color: var(--discharge); }
 
-        .chart-peaks {
-            display: flex;
-            gap: 10px;
-            font-size: 0.7rem;
-            font-weight: 600;
-        }
+        .chart-peaks { display: flex; gap: 10px; font-size: 0.7rem; font-weight: 600; }
         .peak-chg { color: var(--success); }
         .peak-dis { color: var(--discharge); }
 
         .chart-canvas-wrap {
             position: relative;
             width: 100%;
-            height: 170px;
+            height: 175px;
+            flex: 1;
+            min-height: 175px;
             background-color: #09101c;
             border-radius: 8px;
             border: 1px solid #182438;
             overflow: hidden;
         }
-
-        .chart-canvas {
-            width: 100%;
-            height: 100%;
-            display: block;
-        }
+        .chart-canvas { width: 100%; height: 100%; display: block; }
 
         details {
             background: #0d1522;
@@ -476,36 +485,144 @@
             margin-top: 6px;
         }
 
+        /* Szeroki widok na komputerze (PC) */
+        @media (min-width: 820px) {
+            body {
+                max-width: 1080px;
+                padding: 16px 24px 40px 24px;
+            }
+            .summary-top {
+                grid-template-columns: 360px 1fr;
+            }
+            .mini-grid {
+                grid-template-columns: repeat(4, 1fr);
+            }
+            .bank-main-grid {
+                grid-template-columns: 360px 1fr;
+                align-items: stretch;
+            }
+            .chart-canvas-wrap {
+                min-height: 230px;
+            }
+            .cells-grid {
+                grid-template-columns: repeat(8, 1fr);
+            }
+        }
+
+        /* Okienka modalne */
         .modal {
             display: none;
             position: fixed;
             top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(0,0,0,0.8);
+            background: rgba(0,0,0,0.82);
             align-items: center;
             justify-content: center;
             z-index: 999;
+            padding: 12px;
         }
         .modal-content {
             background: var(--card-bg);
-            padding: 22px;
-            border-radius: 12px;
-            max-width: 320px;
+            padding: 20px;
+            border-radius: 14px;
+            width: 100%;
+            max-width: 390px;
             text-align: center;
             border: 1px solid var(--accent);
+            max-height: 92vh;
+            overflow-y: auto;
         }
+        .modal-content h2 { margin-top: 0; font-size: 1.15rem; }
         .modal-content a { color: var(--accent); font-weight: bold; text-decoration: none; word-break: break-all; }
-        .btn-close { margin-top: 15px; padding: 8px 18px; border: none; background: #334b70; color: #fff; border-radius: 6px; cursor: pointer; }
+
+        .pc-box {
+            background: #0d1522;
+            border: 1px solid #22344f;
+            border-radius: 10px;
+            padding: 12px;
+            margin-bottom: 12px;
+            text-align: left;
+        }
+        .pc-box h3 {
+            margin: 0 0 6px 0;
+            font-size: 0.92rem;
+            color: var(--accent);
+        }
+        .pc-box p {
+            margin: 0 0 10px 0;
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            line-height: 1.35;
+        }
+        .pc-input-row {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+        .pc-input {
+            flex: 1;
+            background: #151f32;
+            color: #ffffff;
+            border: 1px solid #334b70;
+            border-radius: 8px;
+            padding: 9px 10px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            text-align: center;
+        }
+        .btn-action {
+            width: 100%;
+            padding: 10px;
+            border-radius: 8px;
+            border: none;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 0.88rem;
+            margin-bottom: 6px;
+        }
+        .btn-green { background: #1e9e57; color: #ffffff; }
+        .btn-blue { background: #2673c9; color: #ffffff; }
+        .btn-red { background: #b83333; color: #ffffff; }
+        .btn-outline {
+            background: #182740;
+            color: var(--accent);
+            border: 1px solid #2f4b75;
+        }
+        .pc-link-box {
+            background: #080e18;
+            border: 1px dashed #2e486e;
+            border-radius: 7px;
+            padding: 7px;
+            font-family: monospace;
+            font-size: 0.72rem;
+            color: #a8d8ff;
+            word-break: break-all;
+            margin-bottom: 8px;
+            text-align: center;
+        }
+        .btn-close { margin-top: 8px; padding: 8px 20px; border: none; background: #334b70; color: #fff; border-radius: 8px; cursor: pointer; font-weight: bold; }
     </style>
 </head>
 <body>
 
     <header>
-        <h1><span>JK</span> ESS <span class="ver-tag">v6</span></h1>
+        <h1><span>JK</span> ESS <span class="ver-tag">v7</span></h1>
         <div class="header-actions">
+            <button class="btn-pc" id="btn-pc" onclick="openPcModal()">🖥️ PC</button>
             <button class="btn-lang" id="btn-lang" onclick="toggleLanguage()">🌐 PL</button>
             <button class="btn-donate" data-i18n="donateBtn" onclick="openDonate()">☕ Wesprzyj</button>
         </div>
     </header>
+
+    <!-- Baner trybu PC / Nadawania -->
+    <div class="remote-banner" id="remote-banner">
+        <span id="remote-banner-text"></span>
+        <div class="banner-actions">
+            <button class="btn-mini" id="btn-banner-copy" onclick="copyPcLink()" style="display:none">📋 Link</button>
+            <button class="btn-mini" data-i18n="stopBtn" onclick="stopRemote()">⏹ Stop</button>
+        </div>
+    </div>
 
     <!-- Pasek zakładek: Suma + 4 osobne strony Bank 1..4 -->
     <nav class="tabs-bar">
@@ -533,60 +650,62 @@
 
     <!-- STRONA 0: PODSUMOWANIE CAŁEGO MAGAZYNU -->
     <section class="page-view active" id="page-summary">
-        <div class="summary-hero">
-            <div class="summary-gauge-wrap">
-                <svg class="gauge-svg sm" viewBox="0 0 120 120">
-                    <circle class="gauge-bg" cx="60" cy="60" r="48"
-                        stroke-dasharray="226.19 302" transform="rotate(135 60 60)" />
-                    <circle class="gauge-track" cx="60" cy="60" r="48"
-                        stroke-dasharray="226.19 302" transform="rotate(135 60 60)" />
-                    <circle class="gauge-fill" id="sum-gauge" cx="60" cy="60" r="48"
-                        stroke-dasharray="226.19 302" stroke-dashoffset="226.19"
-                        transform="rotate(135 60 60)" style="opacity:0" />
-                    <text class="gauge-pct" id="avg-soc" x="60" y="60">0%</text>
-                    <text class="gauge-sub" id="sum-state" x="60" y="80">SOC</text>
-                    <text class="gauge-minmax" x="26" y="112">0%</text>
-                    <text class="gauge-minmax" x="94" y="112">100%</text>
-                </svg>
+        <div class="summary-top">
+            <div class="summary-hero">
+                <div class="summary-gauge-wrap">
+                    <svg class="gauge-svg sm" viewBox="0 0 120 120">
+                        <circle class="gauge-bg" cx="60" cy="60" r="48"
+                            stroke-dasharray="226.19 302" transform="rotate(135 60 60)" />
+                        <circle class="gauge-track" cx="60" cy="60" r="48"
+                            stroke-dasharray="226.19 302" transform="rotate(135 60 60)" />
+                        <circle class="gauge-fill" id="sum-gauge" cx="60" cy="60" r="48"
+                            stroke-dasharray="226.19 302" stroke-dashoffset="226.19"
+                            transform="rotate(135 60 60)" style="opacity:0" />
+                        <text class="gauge-pct" id="avg-soc" x="60" y="60">0%</text>
+                        <text class="gauge-sub" id="sum-state" x="60" y="80">SOC</text>
+                        <text class="gauge-minmax" x="26" y="112">0%</text>
+                        <text class="gauge-minmax" x="94" y="112">100%</text>
+                    </svg>
+                </div>
+                <div class="summary-stats">
+                    <div class="summary-stat-box">
+                        <div class="value" id="total-power">0.00 kW</div>
+                        <div class="label" data-i18n="totalPower">MOC CAŁKOWITA</div>
+                    </div>
+                    <div class="summary-stat-box">
+                        <div class="value" id="total-current">0.0 A</div>
+                        <div class="label" data-i18n="totalCurrent">PRĄD ŁĄCZNY</div>
+                    </div>
+                    <div class="summary-stat-box">
+                        <div class="value" id="active-banks">0 / 4</div>
+                        <div class="label" data-i18n="activeBanks">POŁĄCZONE</div>
+                    </div>
+                </div>
             </div>
-            <div class="summary-stats">
-                <div class="summary-stat-box">
-                    <div class="value" id="total-power">0.00 kW</div>
-                    <div class="label" data-i18n="totalPower">MOC CAŁKOWITA</div>
-                </div>
-                <div class="summary-stat-box">
-                    <div class="value" id="total-current">0.0 A</div>
-                    <div class="label" data-i18n="totalCurrent">PRĄD ŁĄCZNY</div>
-                </div>
-                <div class="summary-stat-box">
-                    <div class="value" id="active-banks">0 / 4</div>
-                    <div class="label" data-i18n="activeBanks">POŁĄCZONE</div>
-                </div>
-            </div>
-        </div>
 
-        <!-- Wykres łączny magazynu -->
-        <div class="chart-card outer">
-            <div class="chart-header">
-                <span class="chart-title" data-i18n="chartTitle">Wykres ładowania / rozładowania</span>
-                <div class="chart-controls">
-                    <button class="chart-unit-btn unit-W active" onclick="setChartUnit('W')">W</button>
-                    <button class="chart-unit-btn unit-A" onclick="setChartUnit('A')">A</button>
-                    <button class="chart-clear-btn" onclick="clearChart('summary')" title="Clear">🗑</button>
+            <!-- Wykres łączny magazynu -->
+            <div class="chart-card outer">
+                <div class="chart-header">
+                    <span class="chart-title" data-i18n="chartTitle">Wykres ładowania / rozładowania</span>
+                    <div class="chart-controls">
+                        <button class="chart-unit-btn unit-W active" onclick="setChartUnit('W')">W</button>
+                        <button class="chart-unit-btn unit-A" onclick="setChartUnit('A')">A</button>
+                        <button class="chart-clear-btn" onclick="clearChart('summary')" title="Clear">🗑</button>
+                    </div>
                 </div>
-            </div>
-            <div class="chart-legend">
-                <div class="legend-items">
-                    <span class="legend-item"><span class="legend-dot chg"></span><span data-i18n="legendChg">Ładowanie (+)</span></span>
-                    <span class="legend-item"><span class="legend-dot dis"></span><span data-i18n="legendDis">Rozładowanie (-)</span></span>
+                <div class="chart-legend">
+                    <div class="legend-items">
+                        <span class="legend-item"><span class="legend-dot chg"></span><span data-i18n="legendChg">Ładowanie (+)</span></span>
+                        <span class="legend-item"><span class="legend-dot dis"></span><span data-i18n="legendDis">Rozładowanie (-)</span></span>
+                    </div>
+                    <div class="chart-peaks">
+                        <span class="peak-chg" id="peak-chg-summary">+0 W</span>
+                        <span class="peak-dis" id="peak-dis-summary">0 W</span>
+                    </div>
                 </div>
-                <div class="chart-peaks">
-                    <span class="peak-chg" id="peak-chg-summary">+0 W</span>
-                    <span class="peak-dis" id="peak-dis-summary">0 W</span>
+                <div class="chart-canvas-wrap">
+                    <canvas class="chart-canvas" id="chart-summary"></canvas>
                 </div>
-            </div>
-            <div class="chart-canvas-wrap">
-                <canvas class="chart-canvas" id="chart-summary"></canvas>
             </div>
         </div>
 
@@ -600,6 +719,38 @@
 
     <!-- STRONY 1-4: OSOBNA STRONA DLA KAŻDEGO BANKU -->
     <div id="bank-pages-container"></div>
+
+    <!-- Modal: Podgląd na PC (Nadawanie / Odbiór) -->
+    <div class="modal" id="pcModal">
+        <div class="modal-content">
+            <h2 data-i18n="pcModalTitle">🖥️ Podgląd na PC (Web)</h2>
+
+            <!-- Sekcja 1: Telefon jako nadajnik -->
+            <div class="pc-box">
+                <h3 data-i18n="pcTxTitle">📡 1. Na telefonie (Udostępnij na PC)</h3>
+                <p data-i18n="pcTxDesc">Połącz banki po Bluetooth i uruchom nadawanie. Telefon wyśle dane na żywo na Twój komputer (działa przez Wi-Fi i Internet).</p>
+                <div class="pc-input-row">
+                    <input class="pc-input" id="tx-code-input" maxlength="16" oninput="onTxCodeChange()">
+                    <button class="btn-mini" onclick="regenerateCode()" title="New">🎲</button>
+                </div>
+                <div class="pc-link-box" id="pc-share-link"></div>
+                <button class="btn-action btn-green" id="btn-tx-toggle" onclick="toggleBroadcast()">▶ Uruchom nadawanie na PC</button>
+                <button class="btn-action btn-outline" id="btn-copy-link" onclick="copyPcLink()">📋 Kopiuj link dla PC</button>
+            </div>
+
+            <!-- Sekcja 2: Komputer jako odbiornik -->
+            <div class="pc-box">
+                <h3 data-i18n="pcRxTitle">🖥️ 2. Na komputerze PC (Odbierz podgląd)</h3>
+                <p data-i18n="pcRxDesc">Wpisz kod z telefonu (albo po prostu otwórz skopiowany link w przeglądarce na PC).</p>
+                <div class="pc-input-row">
+                    <input class="pc-input" id="rx-code-input" placeholder="JK-XXXXXX" maxlength="16">
+                </div>
+                <button class="btn-action btn-blue" id="btn-rx-toggle" onclick="toggleViewer()">🔌 Otwórz podgląd z telefonu</button>
+            </div>
+
+            <button class="btn-close" data-i18n="closeBtn" onclick="closePcModal()">Zamknij</button>
+        </div>
+    </div>
 
     <!-- Modal Donate -->
     <div class="modal" id="donateModal">
@@ -631,6 +782,25 @@
                 donateDesc: "Aplikacja jest darmowa. Jeśli ułatwiła Ci pracę z magazynem energii, możesz postawić mi kawę!",
                 donateContact: "📧 Kontakt / PayPal:",
                 closeBtn: "Zamknij",
+                stopBtn: "⏹ Stop",
+                pcModalTitle: "🖥️ Podgląd na PC (Web)",
+                pcTxTitle: "📡 1. Na telefonie (Udostępnij na PC)",
+                pcTxDesc: "Połącz banki po Bluetooth i uruchom nadawanie. Telefon wyśle dane na żywo na Twój komputer (Wi-Fi / Internet).",
+                pcRxTitle: "🖥️ 2. Na komputerze PC (Odbierz podgląd)",
+                pcRxDesc: "Wpisz kod z telefonu (albo po prostu otwórz skopiowany link w przeglądarce na PC).",
+                btnTxStart: "▶ Uruchom nadawanie na PC",
+                btnTxStop: "⏹ Zatrzymaj nadawanie",
+                btnRxStart: "🔌 Otwórz podgląd z telefonu",
+                btnRxStop: "⏹ Zakończ podgląd PC",
+                btnCopyLink: "📋 Kopiuj link dla PC",
+                copiedMsg: "✅ Skopiowano link!",
+                bannerTxConnecting: "📡 Łączenie z serwerem podglądu...",
+                bannerTxLive: "📡 Nadawanie na PC • Kod:",
+                bannerRxConnecting: "🖥️ Łączenie z telefonem...",
+                bannerRxWaiting: "🖥️ Podgląd PC • Czekam na dane z telefonu • Kod:",
+                bannerRxLive: "🖥️ Podgląd PC NA ŻYWO • Kod:",
+                codeShortAlert: "Wpisz kod pokoju (minimum 4 znaki).",
+                noMqttAlert: "Brak połączenia z Internetem (nie załadowano biblioteki transmisji).",
                 statusDisconnected: "● Rozłączony",
                 statusConnecting: "● Łączenie...",
                 statusConnected: "● Połączony",
@@ -639,8 +809,10 @@
                 rxWaiting: "Połączony – czekam na dane...",
                 rxWaitingBytes: "Czekam na dane...",
                 rxLive: "Na żywo • Ramki:",
+                rxRemoteLive: "Podgląd z telefonu • Ramki:",
                 rxDisconnected: "Rozłączony",
                 miniTap: "Kliknij aby połączyć",
+                miniRemoteOff: "Niepodłączony na telefonie",
                 miniWaiting: "Czekam na dane...",
                 lblVolt: "Napięcie",
                 lblCurr: "Prąd",
@@ -656,7 +828,7 @@
                 stateDischarging: "⬇ Pobór",
                 stateIdle: "Spoczynek",
                 noBleAlert: "Użyj Google Chrome na Androidzie (brak Web Bluetooth).",
-                logReady: "Wersja v6 (wykresy ładowania/rozładowania + strony + PL/EN) gotowa."
+                logReady: "Wersja v7 (Podgląd na PC + wykresy + osobne strony + PL/EN) gotowa."
             },
             en: {
                 donateBtn: "☕ Donate",
@@ -673,6 +845,25 @@
                 donateDesc: "This app is free. If it helped you monitor your battery system, you can buy me a coffee!",
                 donateContact: "📧 Contact / PayPal:",
                 closeBtn: "Close",
+                stopBtn: "⏹ Stop",
+                pcModalTitle: "🖥️ PC Live View (Web)",
+                pcTxTitle: "📡 1. On Phone (Stream to PC)",
+                pcTxDesc: "Connect banks via Bluetooth and start streaming. Your phone will send live data to your PC (Wi-Fi / Internet).",
+                pcRxTitle: "🖥️ 2. On PC (Receive Live View)",
+                pcRxDesc: "Enter the code from your phone (or simply open the copied link in your PC browser).",
+                btnTxStart: "▶ Start streaming to PC",
+                btnTxStop: "⏹ Stop streaming",
+                btnRxStart: "🔌 Connect PC Live View",
+                btnRxStop: "⏹ Stop PC Live View",
+                btnCopyLink: "📋 Copy link for PC",
+                copiedMsg: "✅ Link copied!",
+                bannerTxConnecting: "📡 Connecting relay server...",
+                bannerTxLive: "📡 Streaming to PC • Code:",
+                bannerRxConnecting: "🖥️ Connecting to phone...",
+                bannerRxWaiting: "🖥️ PC View • Waiting for phone data • Code:",
+                bannerRxLive: "🖥️ PC View LIVE • Code:",
+                codeShortAlert: "Enter a room code (at least 4 characters).",
+                noMqttAlert: "No Internet connection (streaming library failed to load).",
                 statusDisconnected: "● Disconnected",
                 statusConnecting: "● Connecting...",
                 statusConnected: "● Connected",
@@ -681,8 +872,10 @@
                 rxWaiting: "Connected – waiting for data...",
                 rxWaitingBytes: "Waiting for data...",
                 rxLive: "Live • Frames:",
+                rxRemoteLive: "Phone stream • Frames:",
                 rxDisconnected: "Disconnected",
                 miniTap: "Tap to connect",
+                miniRemoteOff: "Disconnected on phone",
                 miniWaiting: "Waiting for data...",
                 lblVolt: "Voltage",
                 lblCurr: "Current",
@@ -698,24 +891,42 @@
                 stateDischarging: "⬇ Discharging",
                 stateIdle: "Idle",
                 noBleAlert: "Please use Google Chrome on Android (Web Bluetooth not supported).",
-                logReady: "Version v6 (charge/discharge charts + pages + PL/EN) ready."
+                logReady: "Version v7 (PC Web View + charts + separate pages + PL/EN) ready."
             }
         };
 
         let currentLang = 'pl';
         let chartUnit = 'W';
+        let savedRoomCode = '';
         try {
-            const savedLang = localStorage.getItem('jk_ess_lang');
-            if (savedLang === 'pl' || savedLang === 'en') currentLang = savedLang;
-            const savedUnit = localStorage.getItem('jk_ess_chart_unit');
-            if (savedUnit === 'W' || savedUnit === 'A') chartUnit = savedUnit;
+            const l = localStorage.getItem('jk_ess_lang');
+            if (l === 'pl' || l === 'en') currentLang = l;
+            const u = localStorage.getItem('jk_ess_chart_unit');
+            if (u === 'W' || u === 'A') chartUnit = u;
+            savedRoomCode = localStorage.getItem('jk_ess_room_code') || '';
         } catch(e) {}
 
-        function t(key) {
-            return TRANSLATIONS[currentLang][key] || key;
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = 'JK-';
+            for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+            return code;
         }
 
+        function sanitizeCode(raw) {
+            return (raw || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
+        }
+
+        if (sanitizeCode(savedRoomCode).length < 4) {
+            savedRoomCode = generateRoomCode();
+            try { localStorage.setItem('jk_ess_room_code', savedRoomCode); } catch(e) {}
+        }
+
+        function t(key) { return TRANSLATIONS[currentLang][key] || key; }
+
         const JK_SERVICE_UUID = '0000ffe0-0000-1000-8000-00805f9b34fb';
+        const MQTT_BROKER_URL = 'wss://broker.emqx.io:8084/mqtt';
+        const MQTT_TOPIC_PREFIX = 'jk_ess_live_v7/';
         const GAUGE_ARC = 226.19;
         const MAX_HISTORY_POINTS = 300;
         const SAMPLE_INTERVAL_MS = 2000;
@@ -737,6 +948,16 @@
         let activePage = 'summary';
         let globalWriteBusy = false;
 
+        // Stan zdalnego podglądu PC (off | tx | rx)
+        let remoteMode = 'off';
+        let remoteCode = savedRoomCode;
+        let mqttClient = null;
+        let mqttConnected = false;
+        let txTimer = null;
+        let rxWatchdogTimer = null;
+        let lastRemoteRxTime = 0;
+        let wakeLock = null;
+
         function log(msg) {
             const box = document.getElementById('log-output');
             const time = new Date().toLocaleTimeString();
@@ -750,10 +971,10 @@
 
         for (let i = 1; i <= 4; i++) {
             banks[i] = {
-                device: null, writeChar: null, notifyChar: null,
+                device: null, deviceName: '', writeChar: null, notifyChar: null,
                 buffer: new Uint8Array(), pollTimer: null,
-                volt: 0, curr: 0, power: 0, soc: 0, active: false,
-                status: 'disconnected', rxState: 'idle', hasData: false, hasCells: false,
+                volt: 0, curr: 0, power: 0, soc: 0, tempBat: 0, tempMos: 0, delta: 0, cellsMv: [],
+                active: false, status: 'disconnected', rxState: 'idle', hasData: false, hasCells: false,
                 frames: 0, rxBytes: 0, badCrc: 0, lastFrameTime: 0,
                 retryCount: 0, loggedRaw: false,
                 history: [], lastSample: 0
@@ -779,55 +1000,58 @@
                         </div>
                         <div class="bank-rx" id="b${i}-rx">Oczekiwanie na połączenie...</div>
 
-                        <div class="gauge-wrap-lg">
-                            <svg class="gauge-svg" viewBox="0 0 120 120">
-                                <circle class="gauge-bg" cx="60" cy="60" r="48"
-                                    stroke-dasharray="226.19 302" transform="rotate(135 60 60)" />
-                                <circle class="gauge-track" cx="60" cy="60" r="48"
-                                    stroke-dasharray="226.19 302" transform="rotate(135 60 60)" />
-                                <circle class="gauge-fill" id="b${i}-gauge" cx="60" cy="60" r="48"
-                                    stroke-dasharray="226.19 302" stroke-dashoffset="226.19"
-                                    transform="rotate(135 60 60)" style="opacity:0" />
-                                <text class="gauge-pct" id="b${i}-soc" x="60" y="60">--%</text>
-                                <text class="gauge-sub" id="b${i}-state" x="60" y="80">SOC</text>
-                                <text class="gauge-minmax" x="26" y="112">0%</text>
-                                <text class="gauge-minmax" x="94" y="112">100%</text>
-                            </svg>
-                        </div>
-
-                        <div class="data-grid">
-                            <div class="data-box"><div class="val" id="b${i}-volt">-- V</div><div class="lbl" data-i18n="lblVolt">Napięcie</div></div>
-                            <div class="data-box"><div class="val" id="b${i}-curr">-- A</div><div class="lbl" data-i18n="lblCurr">Prąd</div></div>
-                            <div class="data-box"><div class="val" id="b${i}-power">-- W</div><div class="lbl" data-i18n="lblPower">Moc</div></div>
-                            <div class="data-box"><div class="val" id="b${i}-delta">-- mV</div><div class="lbl" data-i18n="lblDelta">Delta Cel</div></div>
-                            <div class="data-box"><div class="val" id="b${i}-temp-bat">-- °C</div><div class="lbl" data-i18n="lblTempBat">Temp. Baterii</div></div>
-                            <div class="data-box"><div class="val" id="b${i}-temp-mos">-- °C</div><div class="lbl" data-i18n="lblTempMos">Temp. MOS</div></div>
-                        </div>
-
-                        <button class="btn-connect" id="btn-${i}" onclick="toggleConnect(${i})">Połącz Bank ${i}</button>
-
-                        <!-- Wykres ładowania / rozładowania dla tego banku -->
-                        <div class="chart-card">
-                            <div class="chart-header">
-                                <span class="chart-title" data-i18n="chartTitle">Wykres ładowania / rozładowania</span>
-                                <div class="chart-controls">
-                                    <button class="chart-unit-btn unit-W" onclick="setChartUnit('W')">W</button>
-                                    <button class="chart-unit-btn unit-A" onclick="setChartUnit('A')">A</button>
-                                    <button class="chart-clear-btn" onclick="clearChart(${i})" title="Clear">🗑</button>
+                        <div class="bank-main-grid">
+                            <div>
+                                <div class="gauge-wrap-lg">
+                                    <svg class="gauge-svg" viewBox="0 0 120 120">
+                                        <circle class="gauge-bg" cx="60" cy="60" r="48"
+                                            stroke-dasharray="226.19 302" transform="rotate(135 60 60)" />
+                                        <circle class="gauge-track" cx="60" cy="60" r="48"
+                                            stroke-dasharray="226.19 302" transform="rotate(135 60 60)" />
+                                        <circle class="gauge-fill" id="b${i}-gauge" cx="60" cy="60" r="48"
+                                            stroke-dasharray="226.19 302" stroke-dashoffset="226.19"
+                                            transform="rotate(135 60 60)" style="opacity:0" />
+                                        <text class="gauge-pct" id="b${i}-soc" x="60" y="60">--%</text>
+                                        <text class="gauge-sub" id="b${i}-state" x="60" y="80">SOC</text>
+                                        <text class="gauge-minmax" x="26" y="112">0%</text>
+                                        <text class="gauge-minmax" x="94" y="112">100%</text>
+                                    </svg>
                                 </div>
+
+                                <div class="data-grid">
+                                    <div class="data-box"><div class="val" id="b${i}-volt">-- V</div><div class="lbl" data-i18n="lblVolt">Napięcie</div></div>
+                                    <div class="data-box"><div class="val" id="b${i}-curr">-- A</div><div class="lbl" data-i18n="lblCurr">Prąd</div></div>
+                                    <div class="data-box"><div class="val" id="b${i}-power">-- W</div><div class="lbl" data-i18n="lblPower">Moc</div></div>
+                                    <div class="data-box"><div class="val" id="b${i}-delta">-- mV</div><div class="lbl" data-i18n="lblDelta">Delta Cel</div></div>
+                                    <div class="data-box"><div class="val" id="b${i}-temp-bat">-- °C</div><div class="lbl" data-i18n="lblTempBat">Temp. Baterii</div></div>
+                                    <div class="data-box"><div class="val" id="b${i}-temp-mos">-- °C</div><div class="lbl" data-i18n="lblTempMos">Temp. MOS</div></div>
+                                </div>
+
+                                <button class="btn-connect" id="btn-${i}" onclick="toggleConnect(${i})">Połącz Bank ${i}</button>
                             </div>
-                            <div class="chart-legend">
-                                <div class="legend-items">
-                                    <span class="legend-item"><span class="legend-dot chg"></span><span data-i18n="legendChg">Ładowanie (+)</span></span>
-                                    <span class="legend-item"><span class="legend-dot dis"></span><span data-i18n="legendDis">Rozładowanie (-)</span></span>
+
+                            <div class="chart-card">
+                                <div class="chart-header">
+                                    <span class="chart-title" data-i18n="chartTitle">Wykres ładowania / rozładowania</span>
+                                    <div class="chart-controls">
+                                        <button class="chart-unit-btn unit-W" onclick="setChartUnit('W')">W</button>
+                                        <button class="chart-unit-btn unit-A" onclick="setChartUnit('A')">A</button>
+                                        <button class="chart-clear-btn" onclick="clearChart(${i})" title="Clear">🗑</button>
+                                    </div>
                                 </div>
-                                <div class="chart-peaks">
-                                    <span class="peak-chg" id="peak-chg-${i}">+0 W</span>
-                                    <span class="peak-dis" id="peak-dis-${i}">0 W</span>
+                                <div class="chart-legend">
+                                    <div class="legend-items">
+                                        <span class="legend-item"><span class="legend-dot chg"></span><span data-i18n="legendChg">Ładowanie (+)</span></span>
+                                        <span class="legend-item"><span class="legend-dot dis"></span><span data-i18n="legendDis">Rozładowanie (-)</span></span>
+                                    </div>
+                                    <div class="chart-peaks">
+                                        <span class="peak-chg" id="peak-chg-${i}">+0 W</span>
+                                        <span class="peak-dis" id="peak-dis-${i}">0 W</span>
+                                    </div>
                                 </div>
-                            </div>
-                            <div class="chart-canvas-wrap">
-                                <canvas class="chart-canvas" id="chart-${i}"></canvas>
+                                <div class="chart-canvas-wrap">
+                                    <canvas class="chart-canvas" id="chart-${i}"></canvas>
+                                </div>
                             </div>
                         </div>
 
@@ -846,12 +1070,376 @@
             activePage = pageId;
             document.querySelectorAll('.page-view').forEach(p => p.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-
             document.getElementById(`page-${pageId}`).classList.add('active');
             document.getElementById(`tab-${pageId}`).classList.add('active');
             window.scrollTo({ top: 0, behavior: 'instant' });
             requestAnimationFrame(() => redrawActiveChart());
         }
+
+        /* ================= PODGLĄD NA PC (MQTT WSS) ================= */
+
+        function getShareUrl(code) {
+            const base = window.location.origin + window.location.pathname;
+            return `${base}?pc=${encodeURIComponent(code)}`;
+        }
+
+        function updatePcModalUI() {
+            const txInput = document.getElementById('tx-code-input');
+            const code = sanitizeCode(txInput.value) || savedRoomCode;
+            document.getElementById('pc-share-link').innerText = getShareUrl(code);
+
+            const txBtn = document.getElementById('btn-tx-toggle');
+            if (remoteMode === 'tx') {
+                txBtn.innerText = t('btnTxStop');
+                txBtn.className = 'btn-action btn-red';
+            } else {
+                txBtn.innerText = t('btnTxStart');
+                txBtn.className = 'btn-action btn-green';
+            }
+
+            const rxBtn = document.getElementById('btn-rx-toggle');
+            if (remoteMode === 'rx') {
+                rxBtn.innerText = t('btnRxStop');
+                rxBtn.className = 'btn-action btn-red';
+            } else {
+                rxBtn.innerText = t('btnRxStart');
+                rxBtn.className = 'btn-action btn-blue';
+            }
+
+            document.getElementById('btn-copy-link').innerText = t('btnCopyLink');
+        }
+
+        function updateRemoteBanner() {
+            const banner = document.getElementById('remote-banner');
+            const textEl = document.getElementById('remote-banner-text');
+            const copyBtn = document.getElementById('btn-banner-copy');
+            const pcBtn = document.getElementById('btn-pc');
+
+            if (remoteMode === 'tx') {
+                banner.className = 'remote-banner tx';
+                copyBtn.style.display = 'inline-block';
+                pcBtn.className = 'btn-pc live-tx';
+                pcBtn.innerText = '📡 LIVE';
+                textEl.innerText = mqttConnected
+                    ? `${t('bannerTxLive')} ${remoteCode}`
+                    : t('bannerTxConnecting');
+            } else if (remoteMode === 'rx') {
+                banner.className = 'remote-banner rx';
+                copyBtn.style.display = 'none';
+                pcBtn.className = 'btn-pc live-rx';
+                pcBtn.innerText = '🖥️ LIVE';
+                if (!mqttConnected) {
+                    textEl.innerText = t('bannerRxConnecting');
+                } else if (lastRemoteRxTime > 0 && (Date.now() - lastRemoteRxTime) < 12000) {
+                    textEl.innerText = `${t('bannerRxLive')} ${remoteCode}`;
+                } else {
+                    textEl.innerText = `${t('bannerRxWaiting')} ${remoteCode}`;
+                }
+            } else {
+                banner.className = 'remote-banner';
+                copyBtn.style.display = 'none';
+                pcBtn.className = 'btn-pc';
+                pcBtn.innerText = '🖥️ PC';
+            }
+        }
+
+        function openPcModal() {
+            document.getElementById('tx-code-input').value = savedRoomCode;
+            if (!document.getElementById('rx-code-input').value) {
+                document.getElementById('rx-code-input').value = remoteMode === 'rx' ? remoteCode : '';
+            }
+            updatePcModalUI();
+            document.getElementById('pcModal').style.display = 'flex';
+        }
+
+        function closePcModal() {
+            document.getElementById('pcModal').style.display = 'none';
+        }
+
+        function onTxCodeChange() {
+            const val = sanitizeCode(document.getElementById('tx-code-input').value);
+            if (val.length >= 4) {
+                savedRoomCode = val;
+                try { localStorage.setItem('jk_ess_room_code', savedRoomCode); } catch(e) {}
+            }
+            updatePcModalUI();
+        }
+
+        function regenerateCode() {
+            if (remoteMode === 'tx') stopRemote();
+            savedRoomCode = generateRoomCode();
+            try { localStorage.setItem('jk_ess_room_code', savedRoomCode); } catch(e) {}
+            document.getElementById('tx-code-input').value = savedRoomCode;
+            updatePcModalUI();
+        }
+
+        async function copyPcLink() {
+            const code = remoteMode === 'tx' ? remoteCode : (sanitizeCode(document.getElementById('tx-code-input').value) || savedRoomCode);
+            const url = getShareUrl(code);
+            let ok = false;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(url);
+                    ok = true;
+                }
+            } catch(e) {}
+            if (!ok) {
+                const ta = document.createElement('textarea');
+                ta.value = url;
+                document.body.appendChild(ta);
+                ta.select();
+                try { ok = document.execCommand('copy'); } catch(e) {}
+                document.body.removeChild(ta);
+            }
+            if (ok) {
+                const btn = document.getElementById('btn-copy-link');
+                btn.innerText = t('copiedMsg');
+                setTimeout(() => updatePcModalUI(), 2000);
+            }
+        }
+
+        async function requestWakeLock() {
+            if ('wakeLock' in navigator && !wakeLock) {
+                try {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                    wakeLock.addEventListener('release', () => { wakeLock = null; });
+                    log('WakeLock aktywny (ekran nie zgaśnie podczas nadawania).');
+                } catch(e) {}
+            }
+        }
+
+        function releaseWakeLock() {
+            if (wakeLock) {
+                try { wakeLock.release(); } catch(e) {}
+                wakeLock = null;
+            }
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && remoteMode === 'tx') {
+                requestWakeLock();
+            }
+        });
+
+        function stopRemote() {
+            if (txTimer) { clearInterval(txTimer); txTimer = null; }
+            if (rxWatchdogTimer) { clearInterval(rxWatchdogTimer); rxWatchdogTimer = null; }
+            if (mqttClient) {
+                try { mqttClient.end(true); } catch(e) {}
+                mqttClient = null;
+            }
+            const wasRx = (remoteMode === 'rx');
+            remoteMode = 'off';
+            mqttConnected = false;
+            lastRemoteRxTime = 0;
+            releaseWakeLock();
+            document.body.classList.remove('viewer-mode');
+
+            if (wasRx) {
+                for (let i = 1; i <= 4; i++) resetBankDisplay(i, 'idle');
+                updateSummary();
+            }
+            updateRemoteBanner();
+            updatePcModalUI();
+            log('Zdalny podgląd PC zatrzymany.');
+        }
+
+        function toggleBroadcast() {
+            if (remoteMode === 'tx') {
+                stopRemote();
+                return;
+            }
+            const code = sanitizeCode(document.getElementById('tx-code-input').value);
+            if (code.length < 4) {
+                alert(t('codeShortAlert'));
+                return;
+            }
+            savedRoomCode = code;
+            try { localStorage.setItem('jk_ess_room_code', savedRoomCode); } catch(e) {}
+            startBroadcast(code);
+        }
+
+        function startBroadcast(code) {
+            if (typeof mqtt === 'undefined') {
+                alert(t('noMqttAlert'));
+                return;
+            }
+            stopRemote();
+            remoteMode = 'tx';
+            remoteCode = code;
+            updateRemoteBanner();
+            updatePcModalUI();
+            closePcModal();
+            requestWakeLock();
+
+            const topic = `${MQTT_TOPIC_PREFIX}${code}/data`;
+            log(`PC TX: Łączę z serwerem transmisji (Kod: ${code})...`);
+
+            mqttClient = mqtt.connect(MQTT_BROKER_URL, {
+                clientId: 'jk_tx_' + Math.random().toString(16).slice(2, 10),
+                clean: true,
+                reconnectPeriod: 3000,
+                connectTimeout: 10000
+            });
+
+            mqttClient.on('connect', () => {
+                mqttConnected = true;
+                updateRemoteBanner();
+                log(`PC TX: Połączono! Otwórz na PC link z kodem ${code}.`);
+                publishTelemetry(topic);
+            });
+
+            mqttClient.on('offline', () => {
+                mqttConnected = false;
+                updateRemoteBanner();
+            });
+
+            mqttClient.on('error', (err) => {
+                log(`PC TX błąd: ${err.message}`);
+            });
+
+            txTimer = setInterval(() => {
+                if (mqttConnected && remoteMode === 'tx') {
+                    publishTelemetry(topic);
+                }
+            }, 2000);
+        }
+
+        function publishTelemetry(topic) {
+            if (!mqttClient || !mqttConnected) return;
+            const payload = { ts: Date.now(), banks: {} };
+            for (let i = 1; i <= 4; i++) {
+                const b = banks[i];
+                payload.banks[i] = {
+                    active: b.active,
+                    hasData: b.hasData,
+                    name: b.deviceName || `Bank ${i}`,
+                    volt: Number(b.volt.toFixed(2)),
+                    curr: Number(b.curr.toFixed(2)),
+                    power: Math.round(b.power),
+                    soc: b.soc,
+                    tempBat: Number(b.tempBat.toFixed(1)),
+                    tempMos: Number(b.tempMos.toFixed(1)),
+                    delta: b.delta,
+                    frames: b.frames,
+                    cells: b.cellsMv
+                };
+            }
+            try {
+                mqttClient.publish(topic, JSON.stringify(payload), { qos: 0, retain: false });
+            } catch(e) {}
+        }
+
+        function toggleViewer() {
+            if (remoteMode === 'rx') {
+                stopRemote();
+                return;
+            }
+            const code = sanitizeCode(document.getElementById('rx-code-input').value);
+            if (code.length < 4) {
+                alert(t('codeShortAlert'));
+                return;
+            }
+            startViewer(code);
+        }
+
+        function startViewer(code) {
+            if (typeof mqtt === 'undefined') {
+                alert(t('noMqttAlert'));
+                return;
+            }
+            // Rozłącz ewentualne lokalne BLE
+            for (let i = 1; i <= 4; i++) {
+                if (banks[i].active) disconnectBank(i);
+            }
+            stopRemote();
+            remoteMode = 'rx';
+            remoteCode = code;
+            document.body.classList.add('viewer-mode');
+            document.getElementById('rx-code-input').value = code;
+            updateRemoteBanner();
+            updatePcModalUI();
+            closePcModal();
+
+            const topic = `${MQTT_TOPIC_PREFIX}${code}/data`;
+            log(`PC RX: Nasłuchuję telefonu (Kod: ${code})...`);
+
+            mqttClient = mqtt.connect(MQTT_BROKER_URL, {
+                clientId: 'jk_rx_' + Math.random().toString(16).slice(2, 10),
+                clean: true,
+                reconnectPeriod: 3000,
+                connectTimeout: 10000
+            });
+
+            mqttClient.on('connect', () => {
+                mqttConnected = true;
+                mqttClient.subscribe(topic);
+                updateRemoteBanner();
+                log(`PC RX: Połączono, czekam na pakiety z telefonu...`);
+            });
+
+            mqttClient.on('message', (_topic, message) => {
+                if (remoteMode !== 'rx') return;
+                try {
+                    const data = JSON.parse(message.toString());
+                    handleRemotePayload(data);
+                } catch(e) {}
+            });
+
+            mqttClient.on('offline', () => {
+                mqttConnected = false;
+                updateRemoteBanner();
+            });
+
+            rxWatchdogTimer = setInterval(() => {
+                if (remoteMode === 'rx') updateRemoteBanner();
+            }, 4000);
+        }
+
+        function handleRemotePayload(data) {
+            if (!data || !data.banks) return;
+            const firstPacket = (lastRemoteRxTime === 0);
+            lastRemoteRxTime = Date.now();
+            if (firstPacket) log('PC RX: Odebrano dane na żywo z telefonu!');
+            updateRemoteBanner();
+
+            for (let i = 1; i <= 4; i++) {
+                const rb = data.banks[i] || data.banks[String(i)];
+                const b = banks[i];
+                if (rb && rb.active) {
+                    b.active = true;
+                    b.status = 'connected';
+                    b.deviceName = String(rb.name || 'JK BMS').slice(0, 32);
+                    b.frames = Number(rb.frames) || 0;
+                    document.getElementById(`title-${i}`).innerText = `Bank ${i}: ${b.deviceName}`;
+
+                    if (rb.hasData) {
+                        b.volt = Number(rb.volt) || 0;
+                        b.curr = Number(rb.curr) || 0;
+                        b.power = Number(rb.power) || (b.volt * b.curr);
+                        b.soc = Math.max(0, Math.min(100, Number(rb.soc) || 0));
+                        b.tempBat = Number(rb.tempBat) || 0;
+                        b.tempMos = Number(rb.tempMos) || 0;
+                        b.delta = Number(rb.delta) || 0;
+                        b.cellsMv = Array.isArray(rb.cells) ? rb.cells.map(v => Number(v) || 0) : [];
+                        b.hasData = true;
+                        b.rxState = 'remoteLive';
+                        renderBankTelemetry(i);
+                    } else {
+                        b.hasData = false;
+                        b.rxState = 'waiting';
+                        refreshBankUI(i);
+                    }
+                } else {
+                    if (b.active || b.status !== 'disconnected') {
+                        resetBankDisplay(i, 'disconnected');
+                    }
+                }
+            }
+            updateSummary();
+        }
+
+        /* ================= WYKRESY ŁADOWANIA / ROZŁADOWANIA ================= */
 
         function setChartUnit(unit) {
             chartUnit = unit;
@@ -889,8 +1477,7 @@
         }
 
         function formatTimeShort(ts) {
-            const d = new Date(ts);
-            return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         }
 
         function drawChart(target) {
@@ -912,10 +1499,7 @@
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.clearRect(0, 0, w, h);
 
-            const padL = 48;
-            const padR = 12;
-            const padT = 14;
-            const padB = 22;
+            const padL = 48, padR = 12, padT = 14, padB = 22;
             const plotW = w - padL - padR;
             const plotH = h - padT - padB;
             const plotBottom = padT + plotH;
@@ -952,17 +1536,13 @@
             const valToY = (v) => padT + ((yMax - v) / (yMax - yMin)) * plotH;
             const zeroY = valToY(0);
 
-            // Siatka tła (góra / dół)
             ctx.strokeStyle = '#18253a';
             ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.moveTo(padL, padT);
-            ctx.lineTo(w - padR, padT);
-            ctx.moveTo(padL, plotBottom);
-            ctx.lineTo(w - padR, plotBottom);
+            ctx.moveTo(padL, padT); ctx.lineTo(w - padR, padT);
+            ctx.moveTo(padL, plotBottom); ctx.lineTo(w - padR, plotBottom);
             ctx.stroke();
 
-            // Etykiety osi Y
             ctx.font = '10px Segoe UI, Roboto, sans-serif';
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
@@ -973,7 +1553,6 @@
             ctx.fillStyle = '#8c9ba5';
             ctx.fillText('0', padL - 5, zeroY);
 
-            // Linia zera (przerywana)
             ctx.save();
             ctx.setLineDash([4, 4]);
             ctx.strokeStyle = '#405678';
@@ -993,12 +1572,9 @@
                 return;
             }
 
-            // Współrzędne punktów
             const pts = history.map((pt, idx) => {
                 const v = chartUnit === 'W' ? pt.p : pt.c;
-                const x = history.length === 1
-                    ? padL + plotW / 2
-                    : padL + (idx / (history.length - 1)) * plotW;
+                const x = history.length === 1 ? padL + plotW / 2 : padL + (idx / (history.length - 1)) * plotW;
                 return { x, y: valToY(v), v, t: pt.t };
             });
 
@@ -1006,93 +1582,65 @@
                 const traceLine = () => {
                     ctx.beginPath();
                     ctx.moveTo(pts[0].x, pts[0].y);
-                    for (let k = 1; k < pts.length; k++) {
-                        ctx.lineTo(pts[k].x, pts[k].y);
-                    }
+                    for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
                 };
-
                 const traceArea = () => {
                     ctx.beginPath();
                     ctx.moveTo(pts[0].x, zeroY);
-                    for (let k = 0; k < pts.length; k++) {
-                        ctx.lineTo(pts[k].x, pts[k].y);
-                    }
+                    for (let k = 0; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
                     ctx.lineTo(pts[pts.length - 1].x, zeroY);
                     ctx.closePath();
                 };
 
-                // GÓRNA POŁOWA (ŁADOWANIE > 0, ZIELONY)
                 ctx.save();
                 ctx.beginPath();
                 ctx.rect(padL, padT - 4, plotW + 2, (zeroY - padT) + 4);
                 ctx.clip();
-
                 const greenGrad = ctx.createLinearGradient(0, padT, 0, zeroY);
                 greenGrad.addColorStop(0, 'rgba(46, 204, 113, 0.42)');
                 greenGrad.addColorStop(1, 'rgba(46, 204, 113, 0.03)');
-                traceArea();
-                ctx.fillStyle = greenGrad;
-                ctx.fill();
-
-                traceLine();
-                ctx.strokeStyle = '#2ecc71';
-                ctx.lineWidth = 2;
-                ctx.lineJoin = 'round';
-                ctx.stroke();
+                traceArea(); ctx.fillStyle = greenGrad; ctx.fill();
+                traceLine(); ctx.strokeStyle = '#2ecc71'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
                 ctx.restore();
 
-                // DOLNA POŁOWA (ROZŁADOWANIE < 0, POMARAŃCZOWO-CZERWONY)
                 ctx.save();
                 ctx.beginPath();
                 ctx.rect(padL, zeroY, plotW + 2, (plotBottom - zeroY) + 4);
                 ctx.clip();
-
                 const redGrad = ctx.createLinearGradient(0, zeroY, 0, plotBottom);
                 redGrad.addColorStop(0, 'rgba(255, 107, 74, 0.03)');
                 redGrad.addColorStop(1, 'rgba(255, 107, 74, 0.45)');
-                traceArea();
-                ctx.fillStyle = redGrad;
-                ctx.fill();
-
-                traceLine();
-                ctx.strokeStyle = '#ff6b4a';
-                ctx.lineWidth = 2;
-                ctx.lineJoin = 'round';
-                ctx.stroke();
+                traceArea(); ctx.fillStyle = redGrad; ctx.fill();
+                traceLine(); ctx.strokeStyle = '#ff6b4a'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
                 ctx.restore();
             }
 
-            // Świecąca kropka na najnowszym pomiarze
             const last = pts[pts.length - 1];
-            const dotColor = last.v >= 0 ? '#2ecc71' : '#ff6b4a';
             ctx.beginPath();
             ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
-            ctx.fillStyle = dotColor;
+            ctx.fillStyle = last.v >= 0 ? '#2ecc71' : '#ff6b4a';
             ctx.fill();
             ctx.lineWidth = 1.5;
             ctx.strokeStyle = '#ffffff';
             ctx.stroke();
 
-            // Etykiety czasu (oś X)
             ctx.fillStyle = '#6c809a';
             ctx.font = '9px Segoe UI, Roboto, sans-serif';
             ctx.textBaseline = 'top';
             ctx.textAlign = 'left';
             ctx.fillText(formatTimeShort(history[0].t), padL, plotBottom + 6);
             if (history.length > 2) {
-                const mid = history[Math.floor(history.length / 2)];
                 ctx.textAlign = 'center';
-                ctx.fillText(formatTimeShort(mid.t), padL + plotW / 2, plotBottom + 6);
+                ctx.fillText(formatTimeShort(history[Math.floor(history.length / 2)].t), padL + plotW / 2, plotBottom + 6);
             }
             ctx.textAlign = 'right';
             ctx.fillText(formatTimeShort(history[history.length - 1].t), w - padR, plotBottom + 6);
         }
 
-        function redrawActiveChart() {
-            drawChart(activePage);
-        }
-
+        function redrawActiveChart() { drawChart(activePage); }
         window.addEventListener('resize', () => redrawActiveChart());
+
+        /* ================= INTERFEJS I ZEGARY ================= */
 
         function refreshBankUI(id) {
             const b = banks[id];
@@ -1120,19 +1668,13 @@
                 miniDot.className = "tab-dot";
             }
 
-            if (b.rxState === 'live') {
-                rxEl.innerText = `${t('rxLive')} ${b.frames}`;
-            } else if (b.rxState === 'waitingBytes') {
-                rxEl.innerText = `${t('rxWaitingBytes')} (RX: ${b.rxBytes} B)`;
-            } else if (b.rxState === 'waiting') {
-                rxEl.innerText = t('rxWaiting');
-            } else if (b.rxState === 'connecting') {
-                rxEl.innerText = t('rxConnecting');
-            } else if (b.rxState === 'disconnected') {
-                rxEl.innerText = t('rxDisconnected');
-            } else {
-                rxEl.innerText = t('rxIdle');
-            }
+            if (b.rxState === 'live') rxEl.innerText = `${t('rxLive')} ${b.frames}`;
+            else if (b.rxState === 'remoteLive') rxEl.innerText = `${t('rxRemoteLive')} ${b.frames}`;
+            else if (b.rxState === 'waitingBytes') rxEl.innerText = `${t('rxWaitingBytes')} (RX: ${b.rxBytes} B)`;
+            else if (b.rxState === 'waiting') rxEl.innerText = t('rxWaiting');
+            else if (b.rxState === 'connecting') rxEl.innerText = t('rxConnecting');
+            else if (b.rxState === 'disconnected') rxEl.innerText = t('rxDisconnected');
+            else rxEl.innerText = t('rxIdle');
 
             btnEl.innerText = b.active ? `${t('btnDisconnect')} ${id}` : `${t('btnConnect')} ${id}`;
             if (b.active) btnEl.classList.add('connected');
@@ -1142,7 +1684,8 @@
                 document.getElementById(`tab-soc-${id}`).innerText = "--%";
                 document.getElementById(`mini-soc-${id}`).innerText = "--%";
                 document.getElementById(`mini-soc-${id}`).style.color = "#ffffff";
-                miniInfo.innerText = b.active ? t('miniWaiting') : t('miniTap');
+                if (b.active) miniInfo.innerText = t('miniWaiting');
+                else miniInfo.innerText = remoteMode === 'rx' ? t('miniRemoteOff') : t('miniTap');
             } else {
                 updateGauge(id, b.soc, b.curr);
             }
@@ -1152,17 +1695,73 @@
             }
         }
 
+        function resetBankDisplay(id, rxState) {
+            const b = banks[id];
+            b.active = false;
+            b.status = 'disconnected';
+            b.rxState = rxState;
+            b.hasData = false;
+            b.hasCells = false;
+            b.deviceName = '';
+            b.volt = 0; b.curr = 0; b.power = 0; b.soc = 0; b.cellsMv = [];
+
+            document.getElementById(`title-${id}`).innerText = `Bank ${id}`;
+            document.getElementById(`b${id}-volt`).innerText = "-- V";
+            document.getElementById(`b${id}-curr`).innerText = "-- A";
+            document.getElementById(`b${id}-power`).innerText = "-- W";
+            document.getElementById(`b${id}-delta`).innerText = "-- mV";
+            document.getElementById(`b${id}-temp-bat`).innerText = "-- °C";
+            document.getElementById(`b${id}-temp-mos`).innerText = "-- °C";
+            setGaugeElement(`b${id}-gauge`, `b${id}-soc`, `b${id}-state`, 0, 0, false);
+            refreshBankUI(id);
+        }
+
+        function renderBankTelemetry(id) {
+            const b = banks[id];
+            const now = Date.now();
+            if (now - b.lastSample >= SAMPLE_INTERVAL_MS) {
+                b.lastSample = now;
+                b.history.push({ t: now, p: b.power, c: b.curr });
+                if (b.history.length > MAX_HISTORY_POINTS) b.history.shift();
+                if (activePage === id) drawChart(id);
+            }
+
+            const currStr = (b.curr > 0 ? "+" : "") + b.curr.toFixed(1) + " A";
+            document.getElementById(`b${id}-volt`).innerText = b.volt.toFixed(2) + " V";
+            document.getElementById(`b${id}-curr`).innerText = currStr;
+            document.getElementById(`b${id}-power`).innerText = b.power.toFixed(0) + " W";
+            document.getElementById(`b${id}-temp-bat`).innerText = b.tempBat.toFixed(1) + " °C";
+            document.getElementById(`b${id}-temp-mos`).innerText = b.tempMos.toFixed(1) + " °C";
+            document.getElementById(`mini-info-${id}`).innerText = `${b.volt.toFixed(2)}V • ${currStr}`;
+            updateGauge(id, b.soc, b.curr);
+
+            if (b.cellsMv && b.cellsMv.length > 0) {
+                b.hasCells = true;
+                const minMv = Math.min(...b.cellsMv);
+                const maxMv = Math.max(...b.cellsMv);
+                b.delta = maxMv - minMv;
+                document.getElementById(`b${id}-delta`).innerText = b.delta + " mV";
+
+                document.getElementById(`b${id}-cells`).innerHTML = b.cellsMv.map((mv, idx) => {
+                    const cls = mv === minMv ? 'min' : (mv === maxMv ? 'max' : '');
+                    return `<div class="cell-item ${cls}">C${idx + 1}: ${(mv / 1000).toFixed(3)}V</div>`;
+                }).join('');
+            } else {
+                document.getElementById(`b${id}-delta`).innerText = b.delta + " mV";
+            }
+
+            refreshBankUI(id);
+        }
+
         function applyLanguage() {
             document.documentElement.lang = currentLang;
             document.getElementById('btn-lang').innerText = currentLang === 'pl' ? '🌐 PL' : '🌐 EN';
-
             document.querySelectorAll('[data-i18n]').forEach(el => {
                 el.innerText = t(el.getAttribute('data-i18n'));
             });
-
-            for (let i = 1; i <= 4; i++) {
-                refreshBankUI(i);
-            }
+            for (let i = 1; i <= 4; i++) refreshBankUI(i);
+            updateRemoteBanner();
+            updatePcModalUI();
             updateSummary();
             redrawActiveChart();
         }
@@ -1224,6 +1823,8 @@
             miniSoc.style.color = color;
         }
 
+        /* ================= BLUETOOTH JK BMS ================= */
+
         async function sendFrame(id, frame, useWithResponse = false) {
             const b = banks[id];
             if (!b.writeChar || !b.active) return;
@@ -1254,6 +1855,7 @@
         }
 
         async function toggleConnect(id) {
+            if (remoteMode === 'rx') return;
             const b = banks[id];
             if (b.active) {
                 disconnectBank(id);
@@ -1286,29 +1888,20 @@
                 log(`B${id}: Chars: ${infoChars}`);
 
                 const ffe1 = chars.find(c => c.uuid.toLowerCase().includes('ffe1'));
-                const notifyChar = (ffe1 && ffe1.properties.notify)
-                    ? ffe1
-                    : chars.find(c => c.properties.notify);
+                const notifyChar = (ffe1 && ffe1.properties.notify) ? ffe1 : chars.find(c => c.properties.notify);
                 const writeChar = (ffe1 && (ffe1.properties.writeWithoutResponse || ffe1.properties.write))
-                    ? ffe1
-                    : chars.find(c => c.properties.writeWithoutResponse || c.properties.write);
+                    ? ffe1 : chars.find(c => c.properties.writeWithoutResponse || c.properties.write);
 
-                if (!notifyChar || !writeChar) {
-                    throw new Error("Missing FFE1 notify/write");
-                }
+                if (!notifyChar || !writeChar) throw new Error("Missing FFE1 notify/write");
 
                 b.device = device;
+                b.deviceName = device.name || 'JK BMS';
                 b.notifyChar = notifyChar;
                 b.writeChar = writeChar;
                 b.buffer = new Uint8Array();
-                b.frames = 0;
-                b.rxBytes = 0;
-                b.badCrc = 0;
-                b.lastFrameTime = 0;
-                b.retryCount = 0;
-                b.loggedRaw = false;
-                b.hasData = false;
-                b.hasCells = false;
+                b.frames = 0; b.rxBytes = 0; b.badCrc = 0;
+                b.lastFrameTime = 0; b.retryCount = 0; b.loggedRaw = false;
+                b.hasData = false; b.hasCells = false;
                 b.active = true;
                 b.status = 'connected';
                 b.rxState = 'waiting';
@@ -1321,7 +1914,7 @@
                 await notifyChar.startNotifications();
                 notifyChar.addEventListener('characteristicvaluechanged', (e) => handleData(id, e.target.value));
 
-                document.getElementById(`title-${id}`).innerText = `Bank ${id}: ${device.name || 'JK BMS'}`;
+                document.getElementById(`title-${id}`).innerText = `Bank ${id}: ${b.deviceName}`;
                 refreshBankUI(id);
                 updateSummary();
 
@@ -1361,21 +1954,7 @@
             if (b.device && b.device.gatt && b.device.gatt.connected) {
                 try { b.device.gatt.disconnect(); } catch(e) {}
             }
-            b.active = false;
-            b.status = 'disconnected';
-            b.rxState = 'disconnected';
-            b.hasData = false;
-            b.hasCells = false;
-            b.volt = 0; b.curr = 0; b.power = 0; b.soc = 0;
-
-            document.getElementById(`b${id}-volt`).innerText = "-- V";
-            document.getElementById(`b${id}-curr`).innerText = "-- A";
-            document.getElementById(`b${id}-power`).innerText = "-- W";
-            document.getElementById(`b${id}-delta`).innerText = "-- mV";
-            document.getElementById(`b${id}-temp-bat`).innerText = "-- °C";
-            document.getElementById(`b${id}-temp-mos`).innerText = "-- °C";
-            setGaugeElement(`b${id}-gauge`, `b${id}-soc`, `b${id}-state`, 0, 0, false);
-            refreshBankUI(id);
+            resetBankDisplay(id, 'disconnected');
             updateSummary();
         }
 
@@ -1415,7 +1994,6 @@
                             b.frames++;
                             b.rxState = 'live';
                             if (b.frames === 1) log(`B${id}: Live data OK!`);
-                            document.getElementById(`b${id}-rx`).innerText = `${t('rxLive')} ${b.frames}`;
                             parseJK02CellInfo(id, frame);
                         }
                     } else {
@@ -1437,61 +2015,27 @@
             if (!(volt32 >= 8 && volt32 <= 120 && soc32 <= 100)) {
                 const volt24 = dv.getUint32(118, true) * 0.001;
                 const soc24  = dv.getUint8(141);
-                if (volt24 >= 8 && volt24 <= 120 && soc24 <= 100) {
-                    offset = 0;
-                }
+                if (volt24 >= 8 && volt24 <= 120 && soc24 <= 100) offset = 0;
             }
 
             const maxCells = offset === 32 ? 32 : 24;
-            const cells = [];
+            const cellsMv = [];
             for (let c = 0; c < maxCells; c++) {
                 const mv = dv.getUint16(6 + c * 2, true);
-                if (mv > 500 && mv < 5000) cells.push({ num: c + 1, mv });
+                if (mv > 500 && mv < 5000) cellsMv.push(mv);
             }
-
-            const mosTemp = dv.getInt16(112 + offset, true) * 0.1;
-            const volt    = dv.getUint32(118 + offset, true) * 0.001;
-            const curr    = dv.getInt32(126 + offset, true) * 0.001;
-            const temp1   = dv.getInt16(130 + offset, true) * 0.1;
-            const soc     = dv.getUint8(141 + offset);
-            const power   = volt * curr;
 
             const b = banks[id];
-            b.volt = volt;
-            b.curr = curr;
-            b.power = power;
-            b.soc = soc;
+            b.tempMos = dv.getInt16(112 + offset, true) * 0.1;
+            b.volt    = dv.getUint32(118 + offset, true) * 0.001;
+            b.curr    = dv.getInt32(126 + offset, true) * 0.001;
+            b.tempBat = dv.getInt16(130 + offset, true) * 0.1;
+            b.soc     = dv.getUint8(141 + offset);
+            b.power   = b.volt * b.curr;
+            b.cellsMv = cellsMv;
             b.hasData = true;
 
-            const now = Date.now();
-            if (now - b.lastSample >= SAMPLE_INTERVAL_MS) {
-                b.lastSample = now;
-                b.history.push({ t: now, p: power, c: curr });
-                if (b.history.length > MAX_HISTORY_POINTS) b.history.shift();
-                if (activePage === id) drawChart(id);
-            }
-
-            const currStr = (curr > 0 ? "+" : "") + curr.toFixed(1) + " A";
-            document.getElementById(`b${id}-volt`).innerText = volt.toFixed(2) + " V";
-            document.getElementById(`b${id}-curr`).innerText = currStr;
-            document.getElementById(`b${id}-power`).innerText = power.toFixed(0) + " W";
-            document.getElementById(`b${id}-temp-bat`).innerText = temp1.toFixed(1) + " °C";
-            document.getElementById(`b${id}-temp-mos`).innerText = mosTemp.toFixed(1) + " °C";
-            document.getElementById(`mini-info-${id}`).innerText = `${volt.toFixed(2)}V • ${currStr}`;
-            updateGauge(id, soc, curr);
-
-            if (cells.length > 0) {
-                b.hasCells = true;
-                const minMv = Math.min(...cells.map(c => c.mv));
-                const maxMv = Math.max(...cells.map(c => c.mv));
-                document.getElementById(`b${id}-delta`).innerText = (maxMv - minMv) + " mV";
-
-                document.getElementById(`b${id}-cells`).innerHTML = cells.map(c => {
-                    const cls = c.mv === minMv ? 'min' : (c.mv === maxMv ? 'max' : '');
-                    return `<div class="cell-item ${cls}">C${c.num}: ${(c.mv / 1000).toFixed(3)}V</div>`;
-                }).join('');
-            }
-
+            renderBankTelemetry(id);
             updateSummary();
         }
 
@@ -1527,9 +2071,19 @@
         function openDonate() { document.getElementById('donateModal').style.display = 'flex'; }
         function closeDonate() { document.getElementById('donateModal').style.display = 'none'; }
 
+        window.addEventListener('beforeunload', () => {
+            if (remoteMode !== 'off') stopRemote();
+        });
+
         setChartUnit(chartUnit);
         applyLanguage();
         log(t('logReady'));
+
+        // Automatyczne uruchomienie podglądu PC po otwarciu linku ?pc=KOD
+        const urlPcCode = sanitizeCode(new URLSearchParams(window.location.search).get('pc'));
+        if (urlPcCode.length >= 4) {
+            setTimeout(() => startViewer(urlPcCode), 300);
+        }
     </script>
 </body>
 </html>
