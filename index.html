@@ -17,6 +17,7 @@
             --danger: #ff4d4d;
             --success: #2ecc71;
             --warn: #f39c12;
+            --discharge: #ff6b4a;
         }
 
         * { box-sizing: border-box; }
@@ -235,7 +236,7 @@
         .status-badge.connecting { background-color: #332711; color: var(--warn); }
         .status-badge.connected { background-color: #122b22; color: var(--success); }
 
-        /* Duży zegar SOC na stronie banku */
+        /* Zegar SOC */
         .gauge-wrap-lg {
             display: flex;
             justify-content: center;
@@ -328,6 +329,114 @@
         }
         .btn-connect.connected { background-color: #3a1d24; border-color: #6b2b39; }
 
+        /* Karta wykresu ładowania / rozładowania */
+        .chart-card {
+            background-color: #0d1522;
+            border: 1px solid #1e2c42;
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 14px;
+        }
+
+        .chart-card.outer {
+            background-color: var(--card-bg);
+        }
+
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+        }
+
+        .chart-title {
+            font-size: 0.84rem;
+            font-weight: bold;
+            color: #ffffff;
+        }
+
+        .chart-controls {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .chart-unit-btn, .chart-clear-btn {
+            background-color: #18253b;
+            color: var(--text-muted);
+            border: 1px solid #2b3e5c;
+            border-radius: 7px;
+            padding: 4px 8px;
+            font-size: 0.72rem;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .chart-unit-btn.active {
+            background-color: var(--accent);
+            color: #08121f;
+            border-color: var(--accent);
+        }
+
+        .chart-legend {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.7rem;
+            margin-bottom: 8px;
+            flex-wrap: wrap;
+        }
+
+        .legend-items {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            color: var(--text-muted);
+        }
+
+        .legend-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .legend-dot.chg { background-color: var(--success); }
+        .legend-dot.dis { background-color: var(--discharge); }
+
+        .chart-peaks {
+            display: flex;
+            gap: 10px;
+            font-size: 0.7rem;
+            font-weight: 600;
+        }
+        .peak-chg { color: var(--success); }
+        .peak-dis { color: var(--discharge); }
+
+        .chart-canvas-wrap {
+            position: relative;
+            width: 100%;
+            height: 170px;
+            background-color: #09101c;
+            border-radius: 8px;
+            border: 1px solid #182438;
+            overflow: hidden;
+        }
+
+        .chart-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
         details {
             background: #0d1522;
             border-radius: 10px;
@@ -391,7 +500,7 @@
 <body>
 
     <header>
-        <h1><span>JK</span> ESS <span class="ver-tag">v5</span></h1>
+        <h1><span>JK</span> ESS <span class="ver-tag">v6</span></h1>
         <div class="header-actions">
             <button class="btn-lang" id="btn-lang" onclick="toggleLanguage()">🌐 PL</button>
             <button class="btn-donate" data-i18n="donateBtn" onclick="openDonate()">☕ Wesprzyj</button>
@@ -451,8 +560,33 @@
                 </div>
                 <div class="summary-stat-box">
                     <div class="value" id="active-banks">0 / 4</div>
-                    <div class="label" data-i18n="activeBanks">AKTYWNE</div>
+                    <div class="label" data-i18n="activeBanks">POŁĄCZONE</div>
                 </div>
+            </div>
+        </div>
+
+        <!-- Wykres łączny magazynu -->
+        <div class="chart-card outer">
+            <div class="chart-header">
+                <span class="chart-title" data-i18n="chartTitle">Wykres ładowania / rozładowania</span>
+                <div class="chart-controls">
+                    <button class="chart-unit-btn unit-W active" onclick="setChartUnit('W')">W</button>
+                    <button class="chart-unit-btn unit-A" onclick="setChartUnit('A')">A</button>
+                    <button class="chart-clear-btn" onclick="clearChart('summary')" title="Clear">🗑</button>
+                </div>
+            </div>
+            <div class="chart-legend">
+                <div class="legend-items">
+                    <span class="legend-item"><span class="legend-dot chg"></span><span data-i18n="legendChg">Ładowanie (+)</span></span>
+                    <span class="legend-item"><span class="legend-dot dis"></span><span data-i18n="legendDis">Rozładowanie (-)</span></span>
+                </div>
+                <div class="chart-peaks">
+                    <span class="peak-chg" id="peak-chg-summary">+0 W</span>
+                    <span class="peak-dis" id="peak-dis-summary">0 W</span>
+                </div>
+            </div>
+            <div class="chart-canvas-wrap">
+                <canvas class="chart-canvas" id="chart-summary"></canvas>
             </div>
         </div>
 
@@ -474,7 +608,7 @@
             <p data-i18n="donateDesc">Aplikacja jest darmowa. Jeśli ułatwiła Ci pracę z magazynem energii, możesz postawić mi kawę!</p>
             <p><span data-i18n="donateContact">📧 Kontakt / PayPal:</span><br>
                 <!-- WPISZ TUTAJ SWÓJ EMAIL LUB LINK DO WPŁAT -->
-                <a href="mailto:twoj_email@gmail.com">bertastb78@gmail.com</a>
+                <a href="mailto:twoj_email@gmail.com">twoj_email@gmail.com</a>
             </p>
             <button class="btn-close" data-i18n="closeBtn" onclick="closeDonate()">Zamknij</button>
         </div>
@@ -488,6 +622,10 @@
                 totalPower: "MOC CAŁKOWITA",
                 totalCurrent: "PRĄD ŁĄCZNY",
                 activeBanks: "POŁĄCZONE",
+                chartTitle: "Wykres ładowania / rozładowania",
+                legendChg: "Ładowanie (+)",
+                legendDis: "Rozładowanie (-)",
+                chartEmpty: "Połącz BMS aby rysować wykres...",
                 debugSummary: "Logi diagnostyczne (kliknij aby rozwinąć)",
                 donateTitle: "Podoba Ci się projekt? ⚡",
                 donateDesc: "Aplikacja jest darmowa. Jeśli ułatwiła Ci pracę z magazynem energii, możesz postawić mi kawę!",
@@ -518,7 +656,7 @@
                 stateDischarging: "⬇ Pobór",
                 stateIdle: "Spoczynek",
                 noBleAlert: "Użyj Google Chrome na Androidzie (brak Web Bluetooth).",
-                logReady: "Wersja v5 (osobne strony + zegary + PL/EN) gotowa."
+                logReady: "Wersja v6 (wykresy ładowania/rozładowania + strony + PL/EN) gotowa."
             },
             en: {
                 donateBtn: "☕ Donate",
@@ -526,6 +664,10 @@
                 totalPower: "TOTAL POWER",
                 totalCurrent: "TOTAL CURRENT",
                 activeBanks: "CONNECTED",
+                chartTitle: "Charge / Discharge Chart",
+                legendChg: "Charging (+)",
+                legendDis: "Discharging (-)",
+                chartEmpty: "Connect BMS to start chart...",
                 debugSummary: "Diagnostic logs (tap to expand)",
                 donateTitle: "Like this project? ⚡",
                 donateDesc: "This app is free. If it helped you monitor your battery system, you can buy me a coffee!",
@@ -556,14 +698,17 @@
                 stateDischarging: "⬇ Discharging",
                 stateIdle: "Idle",
                 noBleAlert: "Please use Google Chrome on Android (Web Bluetooth not supported).",
-                logReady: "Version v5 (separate pages + gauges + PL/EN) ready."
+                logReady: "Version v6 (charge/discharge charts + pages + PL/EN) ready."
             }
         };
 
         let currentLang = 'pl';
+        let chartUnit = 'W';
         try {
-            const saved = localStorage.getItem('jk_ess_lang');
-            if (saved === 'pl' || saved === 'en') currentLang = saved;
+            const savedLang = localStorage.getItem('jk_ess_lang');
+            if (savedLang === 'pl' || savedLang === 'en') currentLang = savedLang;
+            const savedUnit = localStorage.getItem('jk_ess_chart_unit');
+            if (savedUnit === 'W' || savedUnit === 'A') chartUnit = savedUnit;
         } catch(e) {}
 
         function t(key) {
@@ -572,6 +717,8 @@
 
         const JK_SERVICE_UUID = '0000ffe0-0000-1000-8000-00805f9b34fb';
         const GAUGE_ARC = 226.19;
+        const MAX_HISTORY_POINTS = 300;
+        const SAMPLE_INTERVAL_MS = 2000;
 
         const REQ_DEVICE_INFO = new Uint8Array([
             0xAA, 0x55, 0x90, 0xEB, 0x97, 0x00, 0x00, 0x00,
@@ -585,6 +732,9 @@
         ]);
 
         const banks = {};
+        const summaryHistory = [];
+        let lastSummarySample = 0;
+        let activePage = 'summary';
         let globalWriteBusy = false;
 
         function log(msg) {
@@ -595,7 +745,6 @@
 
         const delay = (ms) => new Promise(res => setTimeout(res, ms));
 
-        // Budowanie 4 mini-kafelków (na stronie Suma) oraz 4 pełnych stron banków
         const miniGrid = document.getElementById('mini-banks-grid');
         const pagesContainer = document.getElementById('bank-pages-container');
 
@@ -606,7 +755,8 @@
                 volt: 0, curr: 0, power: 0, soc: 0, active: false,
                 status: 'disconnected', rxState: 'idle', hasData: false, hasCells: false,
                 frames: 0, rxBytes: 0, badCrc: 0, lastFrameTime: 0,
-                retryCount: 0, loggedRaw: false
+                retryCount: 0, loggedRaw: false,
+                history: [], lastSample: 0
             };
 
             miniGrid.innerHTML += `
@@ -656,6 +806,31 @@
 
                         <button class="btn-connect" id="btn-${i}" onclick="toggleConnect(${i})">Połącz Bank ${i}</button>
 
+                        <!-- Wykres ładowania / rozładowania dla tego banku -->
+                        <div class="chart-card">
+                            <div class="chart-header">
+                                <span class="chart-title" data-i18n="chartTitle">Wykres ładowania / rozładowania</span>
+                                <div class="chart-controls">
+                                    <button class="chart-unit-btn unit-W" onclick="setChartUnit('W')">W</button>
+                                    <button class="chart-unit-btn unit-A" onclick="setChartUnit('A')">A</button>
+                                    <button class="chart-clear-btn" onclick="clearChart(${i})" title="Clear">🗑</button>
+                                </div>
+                            </div>
+                            <div class="chart-legend">
+                                <div class="legend-items">
+                                    <span class="legend-item"><span class="legend-dot chg"></span><span data-i18n="legendChg">Ładowanie (+)</span></span>
+                                    <span class="legend-item"><span class="legend-dot dis"></span><span data-i18n="legendDis">Rozładowanie (-)</span></span>
+                                </div>
+                                <div class="chart-peaks">
+                                    <span class="peak-chg" id="peak-chg-${i}">+0 W</span>
+                                    <span class="peak-dis" id="peak-dis-${i}">0 W</span>
+                                </div>
+                            </div>
+                            <div class="chart-canvas-wrap">
+                                <canvas class="chart-canvas" id="chart-${i}"></canvas>
+                            </div>
+                        </div>
+
                         <details open>
                             <summary data-i18n="cellsSummary">Napięcia Cel (1-16)</summary>
                             <div class="cells-grid" id="b${i}-cells">
@@ -668,13 +843,256 @@
         }
 
         function switchPage(pageId) {
+            activePage = pageId;
             document.querySelectorAll('.page-view').forEach(p => p.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
 
             document.getElementById(`page-${pageId}`).classList.add('active');
             document.getElementById(`tab-${pageId}`).classList.add('active');
             window.scrollTo({ top: 0, behavior: 'instant' });
+            requestAnimationFrame(() => redrawActiveChart());
         }
+
+        function setChartUnit(unit) {
+            chartUnit = unit;
+            try { localStorage.setItem('jk_ess_chart_unit', unit); } catch(e) {}
+            document.querySelectorAll('.unit-W').forEach(b => b.classList.toggle('active', unit === 'W'));
+            document.querySelectorAll('.unit-A').forEach(b => b.classList.toggle('active', unit === 'A'));
+            redrawActiveChart();
+        }
+
+        function clearChart(target) {
+            if (target === 'summary') {
+                summaryHistory.length = 0;
+                lastSummarySample = 0;
+            } else if (banks[target]) {
+                banks[target].history.length = 0;
+                banks[target].lastSample = 0;
+            }
+            redrawActiveChart();
+        }
+
+        function formatAxisVal(v, unit) {
+            if (unit === 'W') {
+                if (Math.abs(v) >= 1000) return (v > 0 ? '+' : '') + (v / 1000).toFixed(1) + 'kW';
+                return (v > 0 ? '+' : '') + Math.round(v) + 'W';
+            }
+            return (v > 0 ? '+' : '') + v.toFixed(1) + 'A';
+        }
+
+        function formatPeakVal(v, unit) {
+            if (unit === 'W') {
+                if (Math.abs(v) >= 1000) return (v > 0 ? '+' : '') + (v / 1000).toFixed(2) + ' kW';
+                return (v > 0 ? '+' : '') + Math.round(v) + ' W';
+            }
+            return (v > 0 ? '+' : '') + v.toFixed(1) + ' A';
+        }
+
+        function formatTimeShort(ts) {
+            const d = new Date(ts);
+            return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+
+        function drawChart(target) {
+            const canvasId = target === 'summary' ? 'chart-summary' : `chart-${target}`;
+            const history = target === 'summary' ? summaryHistory : banks[target].history;
+            const canvas = document.getElementById(canvasId);
+            if (!canvas) return;
+
+            const rect = canvas.getBoundingClientRect();
+            if (rect.width < 10 || rect.height < 10) return;
+
+            const dpr = window.devicePixelRatio || 1;
+            const w = rect.width;
+            const h = rect.height;
+            canvas.width = Math.round(w * dpr);
+            canvas.height = Math.round(h * dpr);
+
+            const ctx = canvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, w, h);
+
+            const padL = 48;
+            const padR = 12;
+            const padT = 14;
+            const padB = 22;
+            const plotW = w - padL - padR;
+            const plotH = h - padT - padB;
+            const plotBottom = padT + plotH;
+
+            const vals = history.map(pt => chartUnit === 'W' ? pt.p : pt.c);
+            const maxChg = vals.length ? Math.max(0, ...vals) : 0;
+            const maxDis = vals.length ? Math.min(0, ...vals) : 0;
+
+            const chgEl = document.getElementById(`peak-chg-${target}`);
+            const disEl = document.getElementById(`peak-dis-${target}`);
+            if (chgEl) chgEl.innerText = formatPeakVal(maxChg, chartUnit);
+            if (disEl) disEl.innerText = formatPeakVal(maxDis, chartUnit);
+
+            const minSpan = chartUnit === 'W' ? 100 : 5;
+            let yMax, yMin;
+            if (vals.length === 0) {
+                yMax = minSpan;
+                yMin = -minSpan;
+            } else {
+                const rawMax = Math.max(...vals);
+                const rawMin = Math.min(...vals);
+                if (rawMax > 0 && rawMin >= 0) {
+                    yMax = Math.max(rawMax * 1.18, minSpan);
+                    yMin = -yMax * 0.18;
+                } else if (rawMin < 0 && rawMax <= 0) {
+                    yMin = Math.min(rawMin * 1.18, -minSpan);
+                    yMax = -yMin * 0.18;
+                } else {
+                    yMax = Math.max(rawMax * 1.18, minSpan * 0.35);
+                    yMin = Math.min(rawMin * 1.18, -minSpan * 0.35);
+                }
+            }
+
+            const valToY = (v) => padT + ((yMax - v) / (yMax - yMin)) * plotH;
+            const zeroY = valToY(0);
+
+            // Siatka tła (góra / dół)
+            ctx.strokeStyle = '#18253a';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(padL, padT);
+            ctx.lineTo(w - padR, padT);
+            ctx.moveTo(padL, plotBottom);
+            ctx.lineTo(w - padR, plotBottom);
+            ctx.stroke();
+
+            // Etykiety osi Y
+            ctx.font = '10px Segoe UI, Roboto, sans-serif';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = '#2ecc71';
+            ctx.fillText(formatAxisVal(yMax, chartUnit), padL - 5, padT + 2);
+            ctx.fillStyle = '#ff6b4a';
+            ctx.fillText(formatAxisVal(yMin, chartUnit), padL - 5, plotBottom - 2);
+            ctx.fillStyle = '#8c9ba5';
+            ctx.fillText('0', padL - 5, zeroY);
+
+            // Linia zera (przerywana)
+            ctx.save();
+            ctx.setLineDash([4, 4]);
+            ctx.strokeStyle = '#405678';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(padL, zeroY);
+            ctx.lineTo(w - padR, zeroY);
+            ctx.stroke();
+            ctx.restore();
+
+            if (history.length === 0) {
+                ctx.fillStyle = '#60738c';
+                ctx.font = '12px Segoe UI, Roboto, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(t('chartEmpty'), padL + plotW / 2, padT + plotH / 2 - 10);
+                return;
+            }
+
+            // Współrzędne punktów
+            const pts = history.map((pt, idx) => {
+                const v = chartUnit === 'W' ? pt.p : pt.c;
+                const x = history.length === 1
+                    ? padL + plotW / 2
+                    : padL + (idx / (history.length - 1)) * plotW;
+                return { x, y: valToY(v), v, t: pt.t };
+            });
+
+            if (pts.length >= 2) {
+                const traceLine = () => {
+                    ctx.beginPath();
+                    ctx.moveTo(pts[0].x, pts[0].y);
+                    for (let k = 1; k < pts.length; k++) {
+                        ctx.lineTo(pts[k].x, pts[k].y);
+                    }
+                };
+
+                const traceArea = () => {
+                    ctx.beginPath();
+                    ctx.moveTo(pts[0].x, zeroY);
+                    for (let k = 0; k < pts.length; k++) {
+                        ctx.lineTo(pts[k].x, pts[k].y);
+                    }
+                    ctx.lineTo(pts[pts.length - 1].x, zeroY);
+                    ctx.closePath();
+                };
+
+                // GÓRNA POŁOWA (ŁADOWANIE > 0, ZIELONY)
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(padL, padT - 4, plotW + 2, (zeroY - padT) + 4);
+                ctx.clip();
+
+                const greenGrad = ctx.createLinearGradient(0, padT, 0, zeroY);
+                greenGrad.addColorStop(0, 'rgba(46, 204, 113, 0.42)');
+                greenGrad.addColorStop(1, 'rgba(46, 204, 113, 0.03)');
+                traceArea();
+                ctx.fillStyle = greenGrad;
+                ctx.fill();
+
+                traceLine();
+                ctx.strokeStyle = '#2ecc71';
+                ctx.lineWidth = 2;
+                ctx.lineJoin = 'round';
+                ctx.stroke();
+                ctx.restore();
+
+                // DOLNA POŁOWA (ROZŁADOWANIE < 0, POMARAŃCZOWO-CZERWONY)
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(padL, zeroY, plotW + 2, (plotBottom - zeroY) + 4);
+                ctx.clip();
+
+                const redGrad = ctx.createLinearGradient(0, zeroY, 0, plotBottom);
+                redGrad.addColorStop(0, 'rgba(255, 107, 74, 0.03)');
+                redGrad.addColorStop(1, 'rgba(255, 107, 74, 0.45)');
+                traceArea();
+                ctx.fillStyle = redGrad;
+                ctx.fill();
+
+                traceLine();
+                ctx.strokeStyle = '#ff6b4a';
+                ctx.lineWidth = 2;
+                ctx.lineJoin = 'round';
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Świecąca kropka na najnowszym pomiarze
+            const last = pts[pts.length - 1];
+            const dotColor = last.v >= 0 ? '#2ecc71' : '#ff6b4a';
+            ctx.beginPath();
+            ctx.arc(last.x, last.y, 4, 0, Math.PI * 2);
+            ctx.fillStyle = dotColor;
+            ctx.fill();
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+
+            // Etykiety czasu (oś X)
+            ctx.fillStyle = '#6c809a';
+            ctx.font = '9px Segoe UI, Roboto, sans-serif';
+            ctx.textBaseline = 'top';
+            ctx.textAlign = 'left';
+            ctx.fillText(formatTimeShort(history[0].t), padL, plotBottom + 6);
+            if (history.length > 2) {
+                const mid = history[Math.floor(history.length / 2)];
+                ctx.textAlign = 'center';
+                ctx.fillText(formatTimeShort(mid.t), padL + plotW / 2, plotBottom + 6);
+            }
+            ctx.textAlign = 'right';
+            ctx.fillText(formatTimeShort(history[history.length - 1].t), w - padR, plotBottom + 6);
+        }
+
+        function redrawActiveChart() {
+            drawChart(activePage);
+        }
+
+        window.addEventListener('resize', () => redrawActiveChart());
 
         function refreshBankUI(id) {
             const b = banks[id];
@@ -746,6 +1164,7 @@
                 refreshBankUI(i);
             }
             updateSummary();
+            redrawActiveChart();
         }
 
         function toggleLanguage() {
@@ -1044,6 +1463,14 @@
             b.soc = soc;
             b.hasData = true;
 
+            const now = Date.now();
+            if (now - b.lastSample >= SAMPLE_INTERVAL_MS) {
+                b.lastSample = now;
+                b.history.push({ t: now, p: power, c: curr });
+                if (b.history.length > MAX_HISTORY_POINTS) b.history.shift();
+                if (activePage === id) drawChart(id);
+            }
+
             const currStr = (curr > 0 ? "+" : "") + curr.toFixed(1) + " A";
             document.getElementById(`b${id}-volt`).innerText = volt.toFixed(2) + " V";
             document.getElementById(`b${id}-curr`).innerText = currStr;
@@ -1085,11 +1512,22 @@
             document.getElementById('active-banks').innerText = `${connectedCount} / 4`;
             document.getElementById('tab-soc-summary').innerText = avgSoc + "%";
             setGaugeElement('sum-gauge', 'avg-soc', 'sum-state', avgSoc, totalCurrent, dataCount > 0);
+
+            if (dataCount > 0) {
+                const now = Date.now();
+                if (now - lastSummarySample >= SAMPLE_INTERVAL_MS) {
+                    lastSummarySample = now;
+                    summaryHistory.push({ t: now, p: totalPower, c: totalCurrent });
+                    if (summaryHistory.length > MAX_HISTORY_POINTS) summaryHistory.shift();
+                    if (activePage === 'summary') drawChart('summary');
+                }
+            }
         }
 
         function openDonate() { document.getElementById('donateModal').style.display = 'flex'; }
         function closeDonate() { document.getElementById('donateModal').style.display = 'none'; }
 
+        setChartUnit(chartUnit);
         applyLanguage();
         log(t('logReady'));
     </script>
